@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { bucketLevels, extensionFor } from '../record/audioFormat'
 import { MAX_RECORDING_MS, useRecorder } from '../record/useRecorder'
+import type { Visibility } from './Album'
 import { MicIcon, PauseIcon, PlayIcon, SendIcon } from './icons'
+import PublishDialog from './PublishDialog'
 import Sheet from './Sheet'
 import { formatDuration } from './voice'
 import './VoiceSheet.css'
 
 type Props = {
-  onUpload: (blob: Blob, extension: string, durationMs: number) => Promise<void>
+  onUpload: (blob: Blob, extension: string, durationMs: number, visibility: Visibility) => Promise<void>
   onClose: () => void
 }
 
@@ -29,6 +31,7 @@ export default function VoiceSheet({ onUpload, onClose }: Props) {
   const [playing, setPlaying] = useState(false)
   const [progress, setProgress] = useState(0)
   const [previewUrl, setPreviewUrl] = useState('')
+  const [asking, setAsking] = useState(false) // the "who can hear it?" question is open
 
   // Preview URL for the finished recording.
   useEffect(() => {
@@ -66,13 +69,19 @@ export default function VoiceSheet({ onUpload, onClose }: Props) {
     rec.reset()
   }
 
-  async function send(leave: () => void) {
+  function ask() {
     if (!rec.recording) return
     audioRef.current?.pause()
+    setAsking(true)
+  }
+
+  async function send(leave: () => void, visibility: Visibility) {
+    if (!rec.recording) return
+    setAsking(false)
     setSending(true)
     setError('')
     try {
-      await onUpload(rec.recording.blob, extensionFor(rec.recording.mime), rec.recording.durationMs)
+      await onUpload(rec.recording.blob, extensionFor(rec.recording.mime), rec.recording.durationMs, visibility)
       leave()
     } catch {
       setError('Caricamento non riuscito. Riprova.')
@@ -158,13 +167,22 @@ export default function VoiceSheet({ onUpload, onClose }: Props) {
             <button
               type="button"
               className={`sheet__send${sending ? ' is-sending' : ''}`}
-              onClick={() => void send(leave)}
+              onClick={ask}
               aria-label="Carica la nota vocale"
               disabled={!recorded || sending}
             >
               {sending ? <span className="sheet__spinner" /> : <SendIcon />}
             </button>
           </div>
+
+          {asking && recorded && (
+            <PublishDialog
+              title="Chi può sentirla?"
+              preview={<span className="publish-voice"><MicIcon size={20} />{formatDuration(recorded.durationMs)}</span>}
+              onChoose={v => void send(leave, v)}
+              onCancel={() => setAsking(false)}
+            />
+          )}
 
           {previewUrl && (
             <audio

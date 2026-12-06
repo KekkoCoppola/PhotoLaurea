@@ -46,21 +46,28 @@ function uploadMeta(kind, original, date, extra) {
   if (kind === 'avatar') {
     return { name: buildAvatarFileName(date), appProperties: { photolaurea: 'avatar' } };
   }
+  var meta;
   if (kind === 'text') {
-    return {
+    meta = {
       name: 'TESTO_' + romeStamp(date) + '.txt',
       description: String(extra.text == null ? '' : extra.text).trim().slice(0, TEXT_MAX_LENGTH),
       appProperties: { photolaurea: 'text' },
     };
-  }
-  if (kind === 'voice') {
+  } else if (kind === 'voice') {
     var ext = /\.([a-z0-9]{2,4})$/i.exec(original);
-    return {
+    meta = {
       name: 'VOCALE_' + romeStamp(date) + '.' + (ext ? ext[1].toLowerCase() : 'webm'),
       appProperties: { photolaurea: 'voice', durationMs: String(Math.round(Number(extra.durationMs) || 0)) },
     };
+  } else {
+    meta = { name: buildDriveFileName(original, date) };
   }
-  return { name: buildDriveFileName(original, date) };
+  // "Solo io e Kekko" chosen before publishing: hidden from the very first moment.
+  if (extra.visibility === 'private') {
+    meta.appProperties = meta.appProperties || {};
+    meta.appProperties.visibility = 'private';
+  }
+  return meta;
 }
 
 function isValidCode(given, expected) {

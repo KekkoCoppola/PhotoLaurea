@@ -9,13 +9,14 @@ import Album from './Album'
 import { cardPlacement } from './stackLayout'
 import Tour from '../tour/Tour'
 import { MicIcon, PencilIcon } from './icons'
+import PublishDialog from './PublishDialog'
 import { hasThumbnail, kindOf, type GalleryItem } from './items'
 import { timeAgo } from './relativeTime'
 import { formatDuration } from './voice'
 import TextSheet from './TextSheet'
 import VoiceSheet from './VoiceSheet'
 import { useFeed, type FeedUser } from './useFeed'
-import { useUploads } from './useUploads'
+import { useUploads, visibilityExtra } from './useUploads'
 import './Home.css'
 
 const VISIBLE_CARDS = 3
@@ -94,6 +95,23 @@ function UserStack({ user, now, own, onOpen }: { user: FeedUser; now: Date; own:
   )
 }
 
+// Thumbnail of the photo just taken, shown in the publish question.
+function PhotoPreview({ files }: { files: File[] }) {
+  const [url, setUrl] = useState('')
+  useEffect(() => {
+    const next = URL.createObjectURL(files[0])
+    // oxlint-disable-next-line react/set-state-in-effect -- mirrors an external object URL
+    setUrl(next)
+    return () => URL.revokeObjectURL(next)
+  }, [files])
+  return (
+    <span className="publish-photo">
+      {url && <img src={url} alt="" />}
+      {files.length > 1 && <span className="publish-photo__count">{files.length} foto</span>}
+    </span>
+  )
+}
+
 const GUIDE_KEY = 'photolaurea.guide'
 
 export default function Home({ session, onLogout }: { session: Session; onLogout: () => void }) {
@@ -123,6 +141,8 @@ export default function Home({ session, onLogout }: { session: Session; onLogout
   const [voiceOpen, setVoiceOpen] = useState(false)
   const [textOpen, setTextOpen] = useState(false)
   const [guide, setGuide] = useState(false)
+  // Photos just taken, waiting for "who can see them?" before they are uploaded.
+  const [picked, setPicked] = useState<File[] | null>(null)
 
   // The guide opens by itself the first time this phone reaches the home.
   useEffect(() => {
@@ -248,9 +268,9 @@ export default function Home({ session, onLogout }: { session: Session; onLogout
       {textOpen && (
         <TextSheet
           onClose={() => setTextOpen(false)}
-          onUpload={async text => {
+          onUpload={async (text, visibility) => {
             const blob = new Blob([text], { type: 'text/plain;charset=utf-8' })
-            await sendFile(session, blob, 'messaggio.txt', 'text', undefined, { text })
+            await sendFile(session, blob, 'messaggio.txt', 'text', undefined, { text, ...visibilityExtra(visibility) })
             void feed.refresh()
           }}
         />
@@ -259,8 +279,11 @@ export default function Home({ session, onLogout }: { session: Session; onLogout
       {voiceOpen && (
         <VoiceSheet
           onClose={() => setVoiceOpen(false)}
-          onUpload={async (blob, extension, durationMs) => {
-            await sendFile(session, blob, `nota-vocale.${extension}`, 'voice', undefined, { durationMs: Math.round(durationMs) })
+          onUpload={async (blob, extension, durationMs, visibility) => {
+            await sendFile(session, blob, `nota-vocale.${extension}`, 'voice', undefined, {
+              durationMs: Math.round(durationMs),
+              ...visibilityExtra(visibility),
+            })
             void feed.refresh()
           }}
         />
@@ -273,8 +296,20 @@ export default function Home({ session, onLogout }: { session: Session; onLogout
         accept="image/*"
         capture="environment"
         hidden
-        onChange={e => { uploads.add(Array.from(e.target.files ?? [])); e.target.value = '' }}
+        onChange={e => {
+          const files = Array.from(e.target.files ?? [])
+          if (files.length) setPicked(files)
+          e.target.value = ''
+        }}
       />
+      {picked && (
+        <PublishDialog
+          title={picked.length > 1 ? 'Chi può vederle?' : 'Chi può vederla?'}
+          preview={<PhotoPreview files={picked} />}
+          onChoose={visibility => { uploads.add(picked, visibility); setPicked(null) }}
+          onCancel={() => setPicked(null)}
+        />
+      )}
       <div className="home-actions">
         <button className="home-mini" type="button" data-tour="text" aria-label="Scrivi un messaggio" onClick={() => setTextOpen(true)}>
           <PencilIcon />

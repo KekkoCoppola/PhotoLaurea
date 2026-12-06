@@ -1,10 +1,12 @@
 import { useState } from 'react'
+import type { Visibility } from './Album'
 import { SendIcon } from './icons'
+import PublishDialog from './PublishDialog'
 import Sheet from './Sheet'
 import './TextSheet.css'
 
 type Props = {
-  onUpload: (text: string) => Promise<void>
+  onUpload: (text: string, visibility: Visibility) => Promise<void>
   onClose: () => void
 }
 
@@ -16,14 +18,16 @@ export default function TextSheet({ onUpload, onClose }: Props) {
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
+  const [asking, setAsking] = useState(false) // the "who can see it?" question is open
   const ready = text.trim() !== ''
 
-  async function send(leave: () => void) {
+  async function send(leave: () => void, visibility: Visibility) {
     if (!ready) return
+    setAsking(false)
     setSending(true)
     setError('')
     try {
-      await onUpload(text.trim())
+      await onUpload(text.trim(), visibility)
       leave()
     } catch {
       setError('Invio non riuscito. Riprova.')
@@ -60,13 +64,21 @@ export default function TextSheet({ onUpload, onClose }: Props) {
             <button
               type="button"
               className={`sheet__send${sending ? ' is-sending' : ''}`}
-              onClick={() => void send(leave)}
+              onClick={() => setAsking(true)}
               aria-label="Invia il messaggio"
               disabled={!ready || sending}
             >
               {sending ? <span className="sheet__spinner" /> : <SendIcon />}
             </button>
           </div>
+          {asking && (
+            <PublishDialog
+              title="Chi può leggerlo?"
+              preview={<p className="publish-text">{text.trim()}</p>}
+              onChoose={v => void send(leave, v)}
+              onCancel={() => setAsking(false)}
+            />
+          )}
         </>
       )}
     </Sheet>
