@@ -3,12 +3,13 @@ import { createPortal } from 'react-dom'
 import gruppo from '../assets/welcome/gruppo.webp'
 import picnic from '../assets/welcome/picnic.webp'
 import selfie from '../assets/welcome/selfie.webp'
-import { CheckIcon, EyeIcon, TrashIcon } from '../home/icons'
+import { CheckIcon, EyeIcon, EyeOffIcon, TrashIcon } from '../home/icons'
+import '../home/PublishDialog.css'
 import { cardPlacement } from '../home/stackLayout'
 import { holeRect, placeTooltip, spotlightPath, type Rect } from './geometry'
 import './Tour.css'
 
-type Demo = 'own' | 'others' | 'visibility'
+type Demo = 'own' | 'others' | 'publish' | 'visibility'
 type Step = { title: string; text: string; target?: 'camera' | 'voice' | 'text'; demo?: Demo }
 
 // Short and direct. The guide only explains: highlighted buttons cannot be pressed from here.
@@ -18,10 +19,11 @@ const STEPS: Step[] = [
   { target: 'text', title: 'Messaggio', text: 'Tocca qui per scrivere una dedica o un ricordo.' },
   { demo: 'own', title: 'Il tuo album', text: 'Qui trovi tutto quello che carichi. È sempre il primo in alto.' },
   { demo: 'others', title: 'Gli altri', text: 'Sotto ci sono gli album degli invitati. Toccane uno per aprirlo.' },
+  { demo: 'publish', title: 'Chi la vede', text: 'Prima di pubblicare scegli: tutti, oppure solo tu e Kekko.' },
   {
     demo: 'visibility',
     title: 'Nel tuo album',
-    text: 'Apri una tua foto: con Visibilità scegli se la vedono tutti o solo tu e Kekko. Con Elimina la togli.',
+    text: 'Apri una tua foto: con Visibilità la cambi anche dopo averla pubblicata. Con Elimina la togli.',
   },
 ]
 
@@ -52,6 +54,37 @@ function MockStack({ photos, name, you, time }: { photos: string[]; name: string
         {you && <span className="home-user__you">(Tu)</span>}
         <time>{time}</time>
       </span>
+    </div>
+  )
+}
+
+// The publish question, drawn with the real dialog's styles.
+function MockPublish() {
+  return (
+    <div className="publish__card tour__mock-publish">
+      <div className="publish__head">
+        <span className="publish__title">Chi può vederla?</span>
+        <span className="publish__cancel">Annulla pubblicazione</span>
+      </div>
+      <div className="publish__preview">
+        <span className="publish-photo"><img src={selfie} alt="" /></span>
+      </div>
+      <div className="publish__options">
+        <span className="publish__option is-primary">
+          <EyeIcon size={22} />
+          <span className="publish__option-text">
+            <span className="publish__option-label">Pubblica a tutti</span>
+            <span className="publish__option-hint">In home e nel tuo album</span>
+          </span>
+        </span>
+        <span className="publish__option">
+          <EyeOffIcon size={22} />
+          <span className="publish__option-text">
+            <span className="publish__option-label">Solo per Kekko</span>
+            <span className="publish__option-hint">La vedete solo tu e Kekko</span>
+          </span>
+        </span>
+      </div>
     </div>
   )
 }
@@ -154,6 +187,11 @@ export default function Tour({ name, onClose }: Props) {
                 <MockStack photos={[picnic, selfie, gruppo]} name="Giulia" time="5 minuti fa" />
               </div>
             </>
+          )}
+          {step.demo === 'publish' && (
+            <div ref={demoRef}>
+              <MockPublish />
+            </div>
           )}
           {step.demo === 'visibility' && (
             <div ref={demoRef}>
