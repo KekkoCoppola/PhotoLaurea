@@ -45,13 +45,13 @@
   color: var(--ink);
 }
 
-/* Deliberately quiet: small, light grey, no button shape. */
+/* Deliberately quiet: small, red text, no button shape. */
 .publish__cancel {
   flex: none;
   padding: 6px 0 6px 8px;
   border: 0;
   background: none;
-  color: #c7c7cc;
+  color: var(--danger);
   font: inherit;
   font-size: 12px;
   font-weight: 400;
@@ -60,7 +60,7 @@
 }
 
 .publish__cancel:active {
-  color: var(--ink-soft);
+  opacity: 0.6;
 }
 
 .publish__preview {
