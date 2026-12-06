@@ -4,7 +4,6 @@ import { avatarSrc } from '../avatars/avatars'
 import { callApi } from '../api/client'
 import { thumbnailUrl } from '../drive/urls'
 import type { Session } from '../session/session'
-import { sendFile } from '../upload/sendFile'
 import Album from './Album'
 import { cardPlacement } from './stackLayout'
 import Tour from '../tour/Tour'
@@ -218,7 +217,7 @@ export default function Home({ session, onLogout }: { session: Session; onLogout
             </>
           ) : (
             <div className="home-upload__row">
-              <span>{uploads.failedCount === 1 ? '1 foto non caricata' : `${uploads.failedCount} foto non caricate`}</span>
+              <span>{uploads.failedCount === 1 ? '1 caricamento non riuscito' : `${uploads.failedCount} caricamenti non riusciti`}</span>
               <button type="button" onClick={uploads.retryFailed}>Riprova</button>
             </div>
           )}
@@ -268,10 +267,10 @@ export default function Home({ session, onLogout }: { session: Session; onLogout
       {textOpen && (
         <TextSheet
           onClose={() => setTextOpen(false)}
+          // Queued in the background: the sheet closes at once, the bar on the home shows the upload.
           onUpload={async (text, visibility) => {
             const blob = new Blob([text], { type: 'text/plain;charset=utf-8' })
-            await sendFile(session, blob, 'messaggio.txt', 'text', undefined, { text, ...visibilityExtra(visibility) })
-            void feed.refresh()
+            uploads.add([{ blob, fileName: 'messaggio.txt', kind: 'text', extra: { text, ...visibilityExtra(visibility) } }])
           }}
         />
       )}
@@ -280,11 +279,12 @@ export default function Home({ session, onLogout }: { session: Session; onLogout
         <VoiceSheet
           onClose={() => setVoiceOpen(false)}
           onUpload={async (blob, extension, durationMs, visibility) => {
-            await sendFile(session, blob, `nota-vocale.${extension}`, 'voice', undefined, {
-              durationMs: Math.round(durationMs),
-              ...visibilityExtra(visibility),
-            })
-            void feed.refresh()
+            uploads.add([{
+              blob,
+              fileName: `nota-vocale.${extension}`,
+              kind: 'voice',
+              extra: { durationMs: Math.round(durationMs), ...visibilityExtra(visibility) },
+            }])
           }}
         />
       )}
@@ -306,7 +306,10 @@ export default function Home({ session, onLogout }: { session: Session; onLogout
         <PublishDialog
           title={picked.length > 1 ? 'Chi può vederle?' : 'Chi può vederla?'}
           preview={<PhotoPreview files={picked} />}
-          onChoose={visibility => { uploads.add(picked, visibility); setPicked(null) }}
+          onChoose={visibility => {
+            uploads.add(picked.map(file => ({ blob: file, fileName: file.name, kind: 'media', extra: visibilityExtra(visibility) })))
+            setPicked(null)
+          }}
           onCancel={() => setPicked(null)}
         />
       )}
