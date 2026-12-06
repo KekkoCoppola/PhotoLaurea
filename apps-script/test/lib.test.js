@@ -165,6 +165,19 @@ test('uploadMeta: testo nella descrizione, nota vocale con durata', () => {
   expect(uploadMeta('voice', 'senza-estensione', when, {}).name).toBe('VOCALE_20261120-190509.webm')
 })
 
+test('uploadMeta: "Solo io e Kekko" scelto prima di pubblicare finisce nelle appProperties', () => {
+  const when = new Date('2026-11-20T18:05:09Z')
+  expect({ ...uploadMeta(undefined, 'IMG_1.jpg', when, { visibility: 'private' }).appProperties }).toEqual({ visibility: 'private' })
+  expect({ ...uploadMeta('text', 'x.txt', when, { text: 'ciao', visibility: 'private' }).appProperties })
+    .toEqual({ photolaurea: 'text', visibility: 'private' })
+  expect({ ...uploadMeta('voice', 'n.m4a', when, { durationMs: 1000, visibility: 'private' }).appProperties })
+    .toEqual({ photolaurea: 'voice', durationMs: '1000', visibility: 'private' })
+  // "all", valori strani e l'avatar restano come prima
+  expect(uploadMeta(undefined, 'IMG_1.jpg', when, { visibility: 'all' }).appProperties).toBeUndefined()
+  expect(uploadMeta(undefined, 'IMG_1.jpg', when, { visibility: 'boh' }).appProperties).toBeUndefined()
+  expect({ ...uploadMeta('avatar', 'a.png', when, { visibility: 'private' }).appProperties }).toEqual({ photolaurea: 'avatar' })
+})
+
 test('albumItems: testi e note vocali', () => {
   const files = [
     { id: 't1', createdTime: '2026-11-20T12:00:00Z', mimeType: 'text/plain', description: 'Ciao!', appProperties: { photolaurea: 'text' } },

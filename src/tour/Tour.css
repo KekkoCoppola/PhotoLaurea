@@ -148,6 +148,15 @@
   top: max(40px, 5dvh);
 }
 
+.tour__mock-publish {
+  animation: none;
+  box-shadow: 0 30px 60px -24px rgb(0 0 0 / 0.45);
+}
+
+.tour__mock-publish .publish__option {
+  cursor: default;
+}
+
 .tour__mock-user {
   cursor: default;
   animation: none;

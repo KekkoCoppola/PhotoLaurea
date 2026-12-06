@@ -148,7 +148,7 @@ var ACTIONS_ = {
         },
         payload: JSON.stringify(Object.assign(
           { parents: [folder.getId()] },
-          uploadMeta(req.kind, String(req.fileName), new Date(), { text: req.text, durationMs: req.durationMs })
+          uploadMeta(req.kind, String(req.fileName), new Date(), { text: req.text, durationMs: req.durationMs, visibility: req.visibility })
         )),
       }
     );
