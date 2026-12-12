@@ -152,4 +152,14 @@ describe('uploadResumable', () => {
     ctrl.abort()
     await expect(p).rejects.toMatchObject({ code: 'ABORTED' })
   })
+
+  test("l'attesa tra un tentativo e l'altro si interrompe subito con il signal", async () => {
+    const ctrl = new AbortController()
+    const never = () => new Promise<void>(() => {})
+    const f = fakeFetch([netErr])
+    const p = uploadResumable(URL_, blob(100), { chunkSize: CHUNK, fetchImpl: f.impl, sleep: never, signal: ctrl.signal })
+    await new Promise(r => setTimeout(r, 10))
+    ctrl.abort()
+    await expect(p).rejects.toMatchObject({ code: 'ABORTED' })
+  })
 })
