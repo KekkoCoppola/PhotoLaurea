@@ -17,23 +17,35 @@ type FeedState = { users: FeedUser[]; status: 'loading' | 'ready' | 'error'; fet
 const POLL_MS = 30_000
 
 // Everyone's latest photos. Refreshes every 30s while the app is on screen and when it comes back.
-export function useFeed(code: string) {
+// refresh(true) after an upload skips the server cache, so the new photo shows up at once.
+export function useFeed(code: string, name: string) {
   const [state, setState] = useState<FeedState>({ users: [], status: 'loading', fetchedAt: 0 })
   const inFlight = useRef(false)
+  const freshAfter = useRef(false) // a fresh refresh asked while another one was running
 
-  const refresh = useCallback(async () => {
-    if (inFlight.current) return
+  const refresh = useCallback(async (fresh = false): Promise<void> => {
+    if (inFlight.current) {
+      if (fresh) freshAfter.current = true
+      return
+    }
     inFlight.current = true
     try {
-      const data = await callApi<{ users: FeedUser[] }>('feed', { code })
-      setState({ users: data.users, status: 'ready', fetchedAt: Date.now() })
-    } catch {
-      // keep what is on screen; only an empty first load shows the error
-      setState(prev => (prev.status === 'ready' ? prev : { ...prev, status: 'error' }))
+      let wantFresh = fresh
+      do {
+        freshAfter.current = false
+        try {
+          const data = await callApi<{ users: FeedUser[] }>('feed', wantFresh ? { code, name, fresh: true } : { code })
+          setState({ users: data.users, status: 'ready', fetchedAt: Date.now() })
+        } catch {
+          // keep what is on screen; only an empty first load shows the error
+          setState(prev => (prev.status === 'ready' ? prev : { ...prev, status: 'error' }))
+        }
+        wantFresh = freshAfter.current
+      } while (wantFresh)
     } finally {
       inFlight.current = false
     }
-  }, [code])
+  }, [code, name])
 
   useEffect(() => {
     // refresh() sets state only after the network answers.

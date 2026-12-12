@@ -30,15 +30,16 @@ var ACTIONS_ = {
   login: function (req) {
     var folder = resolveUserFolder_(req.name);
     var files = driveList_(
-      "'" + folder.getId() + "' in parents and mimeType != 'application/vnd.google-apps.folder' and trashed = false",
+      "'" + folder.id + "' in parents and mimeType != 'application/vnd.google-apps.folder' and trashed = false",
       'files(id,createdTime,mimeType,appProperties)'
     );
-    var meta = driveGet_(folder.getId(), 'appProperties');
-    return { name: folder.getName(), folderId: folder.getId(), avatarId: pickAvatar(files), avatarPreset: avatarPresetOf(meta) };
+    var meta = driveGet_(folder.id, 'appProperties');
+    return { name: folder.name, folderId: folder.id, avatarId: pickAvatar(files), avatarPreset: avatarPresetOf(meta) };
   },
   // Is this guest's folder still there? Never creates it: a deleted folder logs the guest out.
   whoami: function (req) {
     var folder = findGuestFolder(guestFolders_(), req.name);
+    if (!folder) forgetFolder_(req.name); // deleted on Drive: uploads must not use the cached id
     return folder ? { exists: true, name: folder.name, avatarPreset: avatarPresetOf(folder) } : { exists: false };
   },
   // The guest picks one of the site's avatars instead of a selfie (stored on their folder).
@@ -46,12 +47,14 @@ var ACTIONS_ = {
     var preset = avatarPresetOf({ appProperties: { avatarPreset: req.preset } });
     if (!preset) throw apiError_('BAD_REQUEST');
     var folder = resolveUserFolder_(req.name);
-    driveUpdate_(folder.getId(), { appProperties: { avatarPreset: preset } });
-    forgetGuestCaches_(folder.getName());
+    driveUpdate_(folder.id, { appProperties: { avatarPreset: preset } });
+    forgetGuestCaches_(folder.name);
     return { avatarPreset: preset };
   },
   // Home: every guest's latest photos. Cached briefly so a room full of phones polling stays cheap.
-  feed: function () {
+  // req.fresh: asked right after an upload, so the new file shows up at once (drops req.name's caches).
+  feed: function (req) {
+    if (req.fresh) forgetGuestCaches_(req.name);
     var cache = CacheService.getScriptCache();
     var hit = cache.get('feed');
     if (hit) return JSON.parse(hit);
@@ -126,32 +129,20 @@ var ACTIONS_ = {
     return { mimeType: file.mimeType, data: Utilities.base64Encode(bytes) };
   },
   startUpload: function (req) {
-    var folder = resolveUserFolder_(req.name);
     var size = Number(req.size);
     if (!req.fileName || !(size >= 0)) throw apiError_('BAD_REQUEST');
+    var folder = resolveUserFolder_(req.name);
     // A new selfie replaces a previously chosen site avatar.
     if (req.kind === 'avatar') {
-      driveUpdate_(folder.getId(), { appProperties: { avatarPreset: null } });
-      forgetGuestCaches_(folder.getName());
+      driveUpdate_(folder.id, { appProperties: { avatarPreset: null } });
+      forgetGuestCaches_(folder.name);
     }
-    var res = UrlFetchApp.fetch(
-      'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id',
-      {
-        method: 'post',
-        contentType: 'application/json',
-        muteHttpExceptions: true,
-        headers: {
-          Authorization: 'Bearer ' + ScriptApp.getOAuthToken(),
-          'X-Upload-Content-Type': req.mimeType || 'application/octet-stream',
-          'X-Upload-Content-Length': String(size),
-          Origin: prop_('ALLOWED_ORIGIN'),
-        },
-        payload: JSON.stringify(Object.assign(
-          { parents: [folder.getId()] },
-          uploadMeta(req.kind, String(req.fileName), new Date(), { text: req.text, durationMs: req.durationMs, visibility: req.visibility })
-        )),
-      }
-    );
+    var res = openResumable_(req, folder.id, size);
+    // The cached folder may have been deleted meanwhile: look it up again, once.
+    if (res.getResponseCode() === 404 && folder.cached) {
+      forgetFolder_(req.name);
+      res = openResumable_(req, resolveUserFolder_(req.name).id, size);
+    }
     var headers = res.getAllHeaders();
     var location = headers.Location || headers.location;
     if (res.getResponseCode() !== 200 || !location) {
@@ -161,6 +152,28 @@ var ACTIONS_ = {
     return { uploadUrl: location };
   },
 };
+
+// Drive v3: opens a resumable upload session in the folder; the browser then sends the bytes.
+function openResumable_(req, folderId, size) {
+  return UrlFetchApp.fetch(
+    'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id',
+    {
+      method: 'post',
+      contentType: 'application/json',
+      muteHttpExceptions: true,
+      headers: {
+        Authorization: 'Bearer ' + ScriptApp.getOAuthToken(),
+        'X-Upload-Content-Type': req.mimeType || 'application/octet-stream',
+        'X-Upload-Content-Length': String(size),
+        Origin: prop_('ALLOWED_ORIGIN'),
+      },
+      payload: JSON.stringify(Object.assign(
+        { parents: [folderId] },
+        uploadMeta(req.kind, String(req.fileName), new Date(), { text: req.text, durationMs: req.durationMs, visibility: req.visibility })
+      )),
+    }
+  );
+}
 
 var FEED_RECENT_ = 4; // 3 visible cards + 1 blurred "+N" card
 var FEED_CACHE_SECONDS_ = 20;
@@ -250,26 +263,49 @@ function driveList_(q, fields) {
   return out;
 }
 
-// Find Laurea/<name> ignoring case, or create it. Script lock avoids duplicates on concurrent logins.
-// Folders in the Drive trash do not count (DriveApp lists them too): a guest whose folder was
+// Laurea/<name> ignoring case, as { id, name, cached }, created if missing.
+// Fast path for every upload: the folder id is cached, and a plain files.list finds it without
+// the script lock (one global lock queued every guest at the party's busiest moments).
+// The lock is taken only to create a folder, and the list is read again under it, so two
+// phones logging in with the same new name still get a single folder.
+// Folders in the Drive trash do not count (files.list leaves them out): a guest whose folder was
 // deleted gets a fresh one instead of uploading into the trash.
+var FOLDER_CACHE_SECONDS_ = 30 * 60;
+
+function folderCacheKey_(name) {
+  return 'folder:' + nameKey(name);
+}
+
+function forgetFolder_(rawName) {
+  if (nameKey(rawName)) CacheService.getScriptCache().remove(folderCacheKey_(rawName));
+}
+
 function resolveUserFolder_(rawName) {
   var name = normalizeName(rawName);
   if (!name) throw apiError_('BAD_NAME');
-  var key = nameKey(name);
-  var root = DriveApp.getFolderById(prop_('ROOT_FOLDER_ID'));
-  var lock = LockService.getScriptLock();
-  lock.waitLock(10000);
-  try {
-    var it = root.getFolders();
-    while (it.hasNext()) {
-      var f = it.next();
-      if (!f.isTrashed() && nameKey(f.getName()) === key) return f;
-    }
-    return root.createFolder(name);
-  } finally {
-    lock.releaseLock();
+  var cache = CacheService.getScriptCache();
+  var key = folderCacheKey_(name);
+  var hit = cache.get(key);
+  if (hit) {
+    var known = JSON.parse(hit);
+    return { id: known.id, name: known.name, cached: true };
   }
+  var folder = findGuestFolder(guestFolders_(), name);
+  if (!folder) {
+    var lock = LockService.getScriptLock();
+    lock.waitLock(10000);
+    try {
+      folder = findGuestFolder(guestFolders_(), name);
+      if (!folder) {
+        var created = DriveApp.getFolderById(prop_('ROOT_FOLDER_ID')).createFolder(name);
+        folder = { id: created.getId(), name: created.getName() };
+      }
+    } finally {
+      lock.releaseLock();
+    }
+  }
+  cache.put(key, JSON.stringify({ id: folder.id, name: folder.name }), FOLDER_CACHE_SECONDS_);
+  return { id: folder.id, name: folder.name, cached: false };
 }
 
 function prop_(key) {

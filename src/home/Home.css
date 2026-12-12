@@ -170,6 +170,61 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* sent from this phone, not on Drive yet: a little faded, with a ring that fills */
+.home-card--local img {
+  opacity: 0.82;
+  transition: opacity 400ms ease;
+}
+
+.home-card--local.is-done img {
+  opacity: 1;
+}
+
+.home-card__ring {
+  position: absolute;
+  left: 6px; /* the next card overlaps the right side */
+  bottom: 6px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 0.85);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.18);
+}
+
+.home-card__ring circle {
+  fill: none;
+  stroke-width: 3;
+}
+
+.home-card__ring-track {
+  stroke: rgb(0 0 0 / 0.1);
+}
+
+.home-card__ring-fill {
+  stroke: var(--accent);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 250ms linear;
+}
+
+.home-card__ring-check {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 16;
+  animation: home-check 350ms ease-out both;
+}
+
+@keyframes home-check {
+  from { stroke-dashoffset: 16; }
+  to { stroke-dashoffset: 0; }
+}
+
 .home-card--more img {
   filter: blur(10px) saturate(0.7) brightness(1.15);
   transform: scale(1.25);
@@ -297,6 +352,45 @@
   border-radius: inherit;
   background: var(--accent);
   transition: width 200ms linear;
+}
+
+.home-upload__row--done {
+  justify-content: flex-start;
+  gap: 10px;
+}
+
+.home-upload__check {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.home-upload__check path {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.home-upload.is-done {
+  animation: home-upload-done 2.2s ease both;
+}
+
+@keyframes home-upload-done {
+  0% { opacity: 0; transform: translateY(-6px); }
+  10%, 80% { opacity: 1; transform: none; }
+  100% { opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-upload.is-done,
+  .home-card__ring-check {
+    animation: none;
+  }
 }
 
 .home-upload__hint {

@@ -16,6 +16,7 @@ import TextSheet from './TextSheet'
 import VoiceSheet from './VoiceSheet'
 import { useFeed, type FeedUser } from './useFeed'
 import { useUploads, visibilityExtra } from './useUploads'
+import type { StoredKind } from '../upload/store'
 import './Home.css'
 
 const VISIBLE_CARDS = 3
@@ -54,29 +55,96 @@ function CardContent({ item }: { item: GalleryItem }) {
   )
 }
 
+// Something sent from this phone, shown in the guest's own stack before the feed has it.
+type LocalCard = { key: string; kind: StoredKind; blob: Blob; extra: Record<string, unknown>; progress: number; done: boolean }
+
+function useObjectUrl(blob: Blob | null) {
+  const [url, setUrl] = useState('')
+  useEffect(() => {
+    if (!blob) return
+    const next = URL.createObjectURL(blob)
+    // oxlint-disable-next-line react/set-state-in-effect -- mirrors an external object URL
+    setUrl(next)
+    return () => URL.revokeObjectURL(next)
+  }, [blob])
+  return blob ? url : ''
+}
+
+// Fills while sending, then turns into a tick. No numbers: the bar on top has the details.
+function Ring({ progress, done }: { progress: number; done: boolean }) {
+  const r = 10
+  const c = 2 * Math.PI * r
+  return (
+    <span className={`home-card__ring${done ? ' is-done' : ''}`} aria-label={done ? 'Inviata' : 'In invio'}>
+      <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+        <circle className="home-card__ring-track" cx="14" cy="14" r={r} />
+        {done ? (
+          <path className="home-card__ring-check" d="M9.5 14.5l3 3 6-6.5" />
+        ) : (
+          <circle
+            className="home-card__ring-fill" cx="14" cy="14" r={r} transform="rotate(-90 14 14)"
+            strokeDasharray={c} strokeDashoffset={c * (1 - Math.max(0.06, Math.min(1, progress)))}
+          />
+        )}
+      </svg>
+    </span>
+  )
+}
+
+function LocalCardContent({ card }: { card: LocalCard }) {
+  const url = useObjectUrl(card.kind === 'media' ? card.blob : null)
+  return (
+    <>
+      {card.kind === 'media' && url && <img src={url} alt="" />}
+      {card.kind === 'text' && <span className="home-card__text">{String(card.extra.text ?? '')}</span>}
+      {card.kind === 'voice' && (
+        <span className="home-card__voice">
+          <MicIcon size={28} />
+          <span>{formatDuration(Number(card.extra.durationMs) || 0)}</span>
+        </span>
+      )}
+      <Ring progress={card.progress} done={card.done} />
+    </>
+  )
+}
+
+const LOCAL_CLASS: Record<StoredKind, string> = { media: 'photo', text: 'text', voice: 'voice' }
+
 // Same rule as the backend: names match ignoring case and repeated spaces.
 const sameName = (a: string, b: string) =>
   a.trim().replace(/\s+/g, ' ').toLocaleLowerCase('it') === b.trim().replace(/\s+/g, ' ').toLocaleLowerCase('it')
 
-function UserStack({ user, now, own, onOpen }: { user: FeedUser; now: Date; own: boolean; onOpen: () => void }) {
-  const shown = user.recent.slice(0, VISIBLE_CARDS)
-  const extra = user.count - shown.length
-  const blurred = extra > 0 ? user.recent[VISIBLE_CARDS] ?? user.recent[0] : null
-  const cards = shown.length + (blurred ? 1 : 0)
+type Entry = { local: LocalCard; item?: undefined } | { item: GalleryItem; local?: undefined }
+
+function UserStack({ user, now, own, local = [], onOpen }: { user: FeedUser; now: Date; own: boolean; local?: LocalCard[]; onOpen: () => void }) {
+  // What this phone is sending comes first, then what the feed already has.
+  const entries: Entry[] = [...local.map(l => ({ local: l })), ...user.recent.map(item => ({ item }))]
+  const shown = entries.slice(0, VISIBLE_CARDS)
+  const extra = user.count + local.length - shown.length
+  const blurred = extra > 0 ? entries[VISIBLE_CARDS]?.item ?? user.recent[0] ?? null : null
+  const cards = shown.length + (extra > 0 ? 1 : 0)
 
   const place = cardPlacement(cards)
 
   return (
     <button type="button" className="home-user" onClick={onOpen} aria-label={`Apri l’album di ${user.name}`}>
       <span className="home-stack">
-        {shown.map((item, i) => (
-          <span className={`home-card home-card--${kindOf(item)}`} style={place(i)} key={item.id}>
-            <CardContent item={item} />
+        {shown.map((entry, i) => entry.local ? (
+          <span
+            className={`home-card home-card--${LOCAL_CLASS[entry.local.kind]} home-card--local${entry.local.done ? ' is-done' : ''}`}
+            style={place(i)}
+            key={entry.local.key}
+          >
+            <LocalCardContent card={entry.local} />
+          </span>
+        ) : (
+          <span className={`home-card home-card--${kindOf(entry.item)}`} style={place(i)} key={entry.item.id}>
+            <CardContent item={entry.item} />
           </span>
         ))}
-        {blurred && (
+        {extra > 0 && (
           <span className="home-card home-card--more" style={place(shown.length)}>
-            {hasThumbnail(blurred) && <img src={thumbnailUrl(blurred.id, 120)} alt="" loading="lazy" />}
+            {blurred && hasThumbnail(blurred) && <img src={thumbnailUrl(blurred.id, 120)} alt="" loading="lazy" />}
             <span className="home-card__count">+{extra}</span>
           </span>
         )}
@@ -95,26 +163,42 @@ function UserStack({ user, now, own, onOpen }: { user: FeedUser; now: Date; own:
 }
 
 // Thumbnail of the photo just taken, shown in the publish question.
-function PhotoPreview({ files }: { files: File[] }) {
-  const [url, setUrl] = useState('')
-  useEffect(() => {
-    const next = URL.createObjectURL(files[0])
-    // oxlint-disable-next-line react/set-state-in-effect -- mirrors an external object URL
-    setUrl(next)
-    return () => URL.revokeObjectURL(next)
-  }, [files])
+function PhotoPreview({ blobs }: { blobs: Blob[] }) {
+  const url = useObjectUrl(blobs[0] ?? null)
   return (
     <span className="publish-photo">
       {url && <img src={url} alt="" />}
-      {files.length > 1 && <span className="publish-photo__count">{files.length} foto</span>}
+      {blobs.length > 1 && <span className="publish-photo__count">{blobs.length} foto</span>}
     </span>
   )
 }
 
+const plural = (n: number, one: string, many: string) => (n === 1 ? one : many)
+
+// "Invio 3 foto…": what is going out, never bytes or "2 di 5".
+function sendingLabel(kinds: StoredKind[]): string {
+  const n = kinds.length
+  if (kinds.every(k => k === 'media')) return `Invio ${n} foto…`
+  if (kinds.every(k => k === 'text')) return plural(n, 'Invio del messaggio…', `Invio di ${n} messaggi…`)
+  if (kinds.every(k => k === 'voice')) return plural(n, 'Invio della nota vocale…', `Invio di ${n} note vocali…`)
+  return `Invio di ${n} contenuti…`
+}
+
+function doneLabel(kinds: StoredKind[]): string {
+  const n = kinds.length
+  if (kinds.every(k => k === 'media')) return plural(n, 'Foto arrivata!', 'Foto arrivate!')
+  if (kinds.every(k => k === 'text')) return plural(n, 'Messaggio inviato!', 'Messaggi inviati!')
+  if (kinds.every(k => k === 'voice')) return plural(n, 'Nota vocale inviata!', 'Note vocali inviate!')
+  return 'Tutto inviato!'
+}
+
+const FEED_CACHE_MS = 25_000 // the server keeps the feed 20s: one more look once it has expired
+const LONG_SEND_MS = 4000
+
 const GUIDE_KEY = 'photolaurea.guide'
 
 export default function Home({ session, onLogout }: { session: Session; onLogout: () => void }) {
-  const feed = useFeed(session.code)
+  const feed = useFeed(session.code, session.name)
 
   // If this guest's folder has been deleted on Drive, log out (on open and when coming back).
   const logoutRef = useRef(onLogout)
@@ -134,14 +218,36 @@ export default function Home({ session, onLogout }: { session: Session; onLogout
       document.removeEventListener('visibilitychange', check)
     }
   }, [session.code, session.name])
-  const uploads = useUploads(session, () => void feed.refresh())
+  const uploads = useUploads(session, () => {
+    void feed.refresh(true)
+    window.setTimeout(() => void feed.refresh(), FEED_CACHE_MS)
+  })
   const fileRef = useRef<HTMLInputElement>(null)
+  const { settle } = uploads
+
+  // Wake the backend up before the first upload needs it (a cold start costs seconds).
+  useEffect(() => { void callApi('ping').catch(() => {}) }, [])
+
+  // Local cards go once the feed lists the same file.
+  useEffect(() => {
+    const own = feed.users.find(u => sameName(u.name, session.name))
+    settle(new Set(own ? own.recent.map(i => i.id) : []))
+  }, [feed.users, session.name, settle])
+
+  // After a few seconds of sending, a gentle word: leaving the page pauses the upload.
+  const [longSend, setLongSend] = useState(false)
+  useEffect(() => {
+    if (!uploads.busy) return
+    const timer = window.setTimeout(() => setLongSend(true), LONG_SEND_MS)
+    return () => {
+      window.clearTimeout(timer)
+      setLongSend(false)
+    }
+  }, [uploads.busy])
   const [album, setAlbum] = useState<FeedUser | null>(null)
   const [voiceOpen, setVoiceOpen] = useState(false)
   const [textOpen, setTextOpen] = useState(false)
   const [guide, setGuide] = useState(false)
-  // Photos just taken, waiting for "who can see them?" before they are uploaded.
-  const [picked, setPicked] = useState<File[] | null>(null)
 
   // The guide opens by itself the first time this phone reaches the home.
   useEffect(() => {
@@ -186,8 +292,31 @@ export default function Home({ session, onLogout }: { session: Session; onLogout
     setAlbum(user)
   }
 
+  // What this phone is sending, newest first, then what it just sent. "Solo io e Kekko" never
+  // shows in the home, so it does not get a card here either.
+  const shared = (extra: Record<string, unknown>) => extra.visibility !== 'private'
+  const localCards: LocalCard[] = [
+    ...[...uploads.pending].reverse().filter(p => shared(p.extra)).map(p => ({
+      key: p.id, kind: p.kind, blob: p.blob, extra: p.extra, progress: p.sent / p.size, done: false,
+    })),
+    ...uploads.landed.filter(l => shared(l.extra)).map(l => ({
+      key: l.driveId, kind: l.kind, blob: l.blob, extra: l.extra, progress: 1, done: true,
+    })),
+  ]
+
   // Your own album always comes first; the others keep the feed order (latest upload first).
-  const users = [...feed.users].sort((a, b) => Number(sameName(b.name, session.name)) - Number(sameName(a.name, session.name)))
+  // Your first photo gets a row of its own right away, before the feed knows about you.
+  const feedUsers = feed.users.some(u => sameName(u.name, session.name)) || !localCards.length
+    ? feed.users
+    : [{ name: session.name, avatarId: session.avatarId ?? null, avatarPreset: session.avatarPreset ?? null, count: 0, lastUpload: now.toISOString(), recent: [] }, ...feed.users]
+  const users = [...feedUsers].sort((a, b) => Number(sameName(b.name, session.name)) - Number(sameName(a.name, session.name)))
+  const pendingKinds = uploads.pending.map(p => p.kind)
+  const allMedia = pendingKinds.every(k => k === 'media')
+  const hint = uploads.notice === 'resumed'
+    ? (allMedia ? 'Riprendo l’invio delle tue foto…' : 'Riprendo l’invio…')
+    : !uploads.persistent
+      ? 'Tieni aperta la pagina finché non finisce'
+      : longSend && !uploads.stalled ? 'Resta qui un attimo, finisce da solo' : ''
 
   return (
     <div className="home">
@@ -204,21 +333,28 @@ export default function Home({ session, onLogout }: { session: Session; onLogout
         </h1>
       </header>
 
-      {(uploads.busy || uploads.failedCount > 0) && (
-        <div className="home-upload" role="status">
+      {(uploads.busy || uploads.failedCount > 0 || uploads.notice === 'done') && (
+        <div className={`home-upload${!uploads.busy && uploads.notice === 'done' && !uploads.failedCount ? ' is-done' : ''}`} role="status">
           {uploads.busy ? (
             <>
               <div className="home-upload__row">
-                <span>Caricamento {uploads.position} di {uploads.count}</span>
-                <span>{Math.round(uploads.progress * 100)}%</span>
+                <span>{uploads.stalled ? 'Rete lenta, continuo a provare' : sendingLabel(pendingKinds)}</span>
+                {uploads.stalled && <button type="button" onClick={uploads.retryNow}>Riprova ora</button>}
               </div>
-              <div className="home-upload__bar"><span style={{ width: `${uploads.progress * 100}%` }} /></div>
-              <p className="home-upload__hint">Tieni aperta l’app finché non finisce</p>
+              <div className="home-upload__bar"><span style={{ width: `${Math.max(3, uploads.progress * 100)}%` }} /></div>
+              {hint && <p className="home-upload__hint">{hint}</p>}
             </>
-          ) : (
+          ) : uploads.failedCount > 0 ? (
             <div className="home-upload__row">
-              <span>{uploads.failedCount === 1 ? '1 caricamento non riuscito' : `${uploads.failedCount} caricamenti non riusciti`}</span>
+              <span>{plural(uploads.failedCount, '1 contenuto non è partito', `${uploads.failedCount} contenuti non sono partiti`)}</span>
               <button type="button" onClick={uploads.retryFailed}>Riprova</button>
+            </div>
+          ) : (
+            <div className="home-upload__row home-upload__row--done">
+              <span className="home-upload__check" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 14 14"><path d="M3 7.4l2.6 2.6L11 4.4" /></svg>
+              </span>
+              <span>{doneLabel(uploads.doneKinds)}</span>
             </div>
           )}
         </div>
@@ -246,7 +382,14 @@ export default function Home({ session, onLogout }: { session: Session; onLogout
 
       <div className="home-list">
         {users.map(user => (
-          <UserStack user={user} now={now} own={sameName(user.name, session.name)} onOpen={() => openAlbum(user)} key={user.name} />
+          <UserStack
+            user={user}
+            now={now}
+            own={sameName(user.name, session.name)}
+            local={sameName(user.name, session.name) ? localCards : undefined}
+            onOpen={() => openAlbum(user)}
+            key={user.name}
+          />
         ))}
       </div>
 
@@ -270,7 +413,7 @@ export default function Home({ session, onLogout }: { session: Session; onLogout
           // Queued in the background: the sheet closes at once, the bar on the home shows the upload.
           onUpload={async (text, visibility) => {
             const blob = new Blob([text], { type: 'text/plain;charset=utf-8' })
-            uploads.add([{ blob, fileName: 'messaggio.txt', kind: 'text', extra: { text, ...visibilityExtra(visibility) } }])
+            await uploads.add('text', blob, 'messaggio.txt', { text, ...visibilityExtra(visibility) })
           }}
         />
       )}
@@ -279,12 +422,9 @@ export default function Home({ session, onLogout }: { session: Session; onLogout
         <VoiceSheet
           onClose={() => setVoiceOpen(false)}
           onUpload={async (blob, extension, durationMs, visibility) => {
-            uploads.add([{
-              blob,
-              fileName: `nota-vocale.${extension}`,
-              kind: 'voice',
-              extra: { durationMs: Math.round(durationMs), ...visibilityExtra(visibility) },
-            }])
+            await uploads.add('voice', blob, `nota-vocale.${extension}`, {
+              durationMs: Math.round(durationMs), ...visibilityExtra(visibility),
+            })
           }}
         />
       )}
@@ -292,25 +432,24 @@ export default function Home({ session, onLogout }: { session: Session; onLogout
       <input
         ref={fileRef}
         type="file"
-        // A single type: Android Chrome opens the camera only when accept is not mixed.
+        // No capture: the phone offers "take a photo" or "photo library", several at once,
+        // and a photo from the camera app stays in the camera roll even if this page dies.
         accept="image/*"
-        capture="environment"
+        multiple
         hidden
         onChange={e => {
           const files = Array.from(e.target.files ?? [])
-          if (files.length) setPicked(files)
           e.target.value = ''
+          // saved on the phone at once; the question below opens from what was saved
+          if (files.length) void uploads.pick(files)
         }}
       />
-      {picked && (
+      {uploads.drafts.length > 0 && (
         <PublishDialog
-          title={picked.length > 1 ? 'Chi può vederle?' : 'Chi può vederla?'}
-          preview={<PhotoPreview files={picked} />}
-          onChoose={visibility => {
-            uploads.add(picked.map(file => ({ blob: file, fileName: file.name, kind: 'media', extra: visibilityExtra(visibility) })))
-            setPicked(null)
-          }}
-          onCancel={() => setPicked(null)}
+          title={uploads.drafts.length > 1 ? 'Chi può vederle?' : 'Chi può vederla?'}
+          preview={<PhotoPreview blobs={uploads.drafts.map(d => d.blob)} />}
+          onChoose={visibility => void uploads.publish(uploads.drafts.map(d => d.id), visibility)}
+          onCancel={() => void uploads.discard(uploads.drafts.map(d => d.id))}
         />
       )}
       <div className="home-actions">
@@ -320,7 +459,16 @@ export default function Home({ session, onLogout }: { session: Session; onLogout
         <button className="home-mini" type="button" data-tour="voice" aria-label="Registra una nota vocale" onClick={() => setVoiceOpen(true)}>
           <MicIcon size={24} />
         </button>
-        <button className="home-fab" type="button" data-tour="camera" aria-label="Scatta una foto" onClick={() => fileRef.current?.click()}>
+        <button
+          className="home-fab"
+          type="button"
+          data-tour="camera"
+          aria-label="Scatta o scegli una foto"
+          onClick={() => {
+            void callApi('ping').catch(() => {}) // warm the backend while the camera is open
+            fileRef.current?.click()
+          }}
+        >
           <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true">
             <path
               d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.3l1.2-1.7A1.5 1.5 0 0 1 10.2 3.6h3.6a1.5 1.5 0 0 1 1.2.7L16.2 6h1.3A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z"
