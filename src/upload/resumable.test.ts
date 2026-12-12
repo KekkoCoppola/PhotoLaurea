@@ -119,4 +119,37 @@ describe('uploadResumable', () => {
     expect(res.id).toBe('empty')
     expect(f.calls).toEqual([{ range: 'bytes */0', bodySize: 0 }])
   })
+
+  test('resume: chiede prima lo stato e riparte da dove Drive era arrivato', async () => {
+    const f = fakeFetch([r308('bytes=0-262143'), r308('bytes=0-524287'), r200('abc')])
+    const res = await uploadResumable(URL_, blob(600000), { chunkSize: CHUNK, fetchImpl: f.impl, sleep: noSleep, resume: true })
+    expect(res.id).toBe('abc')
+    expect(f.calls.map(c => c.range)).toEqual(['bytes */600000', 'bytes 262144-524287/600000', 'bytes 524288-599999/600000'])
+  })
+
+  test('resume: se Drive aveva già finito non rimanda niente', async () => {
+    const f = fakeFetch([r200('fatto')])
+    const res = await uploadResumable(URL_, blob(600000), { chunkSize: CHUNK, fetchImpl: f.impl, sleep: noSleep, resume: true })
+    expect(res.id).toBe('fatto')
+    expect(f.calls).toEqual([{ range: 'bytes */600000', bodySize: 0 }])
+  })
+
+  test('resume senza byte su Drive: riparte da zero senza contarlo come errore', async () => {
+    const sleep = vi.fn(noSleep)
+    const f = fakeFetch([r308(), r200('x')])
+    await uploadResumable(URL_, blob(100), { chunkSize: CHUNK, fetchImpl: f.impl, sleep, resume: true })
+    expect(f.calls.map(c => c.range)).toEqual(['bytes */100', 'bytes 0-99/100'])
+    expect(sleep).not.toHaveBeenCalled()
+  })
+
+  test('signal esterno interrompe con ABORTED', async () => {
+    const ctrl = new AbortController()
+    const hang: Step = init => new Promise((_, reject) => {
+      init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+    })
+    const f = fakeFetch([hang])
+    const p = uploadResumable(URL_, blob(100), { chunkSize: CHUNK, fetchImpl: f.impl, sleep: noSleep, signal: ctrl.signal })
+    ctrl.abort()
+    await expect(p).rejects.toMatchObject({ code: 'ABORTED' })
+  })
 })
