@@ -1,0 +1,180 @@
+.upload-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 92; /* above the sheets (70) and their confirm (90), below the publish question (95) */
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.upload-overlay__backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgb(245 245 247 / 0.72);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  animation: upload-overlay-fade 220ms ease both;
+}
+
+.upload-overlay__card {
+  position: relative;
+  box-sizing: border-box;
+  width: min(100%, 340px);
+  padding: 30px 24px 18px;
+  border-radius: 30px;
+  background: #fff;
+  box-shadow: 0 30px 60px -20px rgb(0 0 0 / 0.35);
+  text-align: center;
+  animation: upload-overlay-in 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.upload-overlay.is-done .upload-overlay__card {
+  padding-bottom: 28px;
+}
+
+.upload-overlay__visual {
+  position: relative;
+  width: 140px;
+  height: 140px;
+  margin: 0 auto 18px;
+}
+
+.upload-overlay__ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.upload-overlay__ring circle {
+  fill: none;
+  stroke-width: 7;
+}
+
+.upload-overlay__track {
+  stroke: var(--line);
+}
+
+.upload-overlay__fill {
+  stroke: var(--accent);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 300ms linear;
+}
+
+.upload-overlay__fill.is-stalled {
+  animation: upload-overlay-pulse 1.4s ease-in-out infinite;
+}
+
+.upload-overlay__thumb {
+  position: absolute;
+  inset: 15px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #ececf0;
+  color: #8e8e93;
+}
+
+.upload-overlay__thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.upload-overlay__check {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 3px solid #fff;
+  background: var(--accent);
+  animation: upload-overlay-pop 300ms cubic-bezier(0.3, 1.5, 0.5, 1) both;
+}
+
+.upload-overlay__check path {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.upload-overlay__title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+.upload-overlay__hint {
+  margin: 6px 0 0;
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--ink-muted);
+}
+
+.upload-overlay__actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin-top: 18px;
+}
+
+.upload-overlay__retry,
+.upload-overlay__hide {
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.upload-overlay__retry {
+  min-height: 44px;
+  padding: 0 22px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.upload-overlay__hide {
+  min-height: 40px;
+  padding: 0 12px;
+  color: var(--ink-muted);
+  font-size: 14px;
+}
+
+@keyframes upload-overlay-fade {
+  from { opacity: 0; }
+}
+
+@keyframes upload-overlay-in {
+  from { opacity: 0; transform: translateY(12px) scale(0.97); }
+}
+
+@keyframes upload-overlay-pop {
+  from { transform: scale(0.3); opacity: 0; }
+}
+
+@keyframes upload-overlay-pulse {
+  50% { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .upload-overlay__backdrop,
+  .upload-overlay__card,
+  .upload-overlay__check,
+  .upload-overlay__fill.is-stalled {
+    animation: none;
+  }
+}

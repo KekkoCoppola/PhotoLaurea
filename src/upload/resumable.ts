@@ -150,7 +150,11 @@ export async function uploadResumable(
     failures++
     if (failures > maxRetries) throw new UploadError('FAILED')
     onRetry?.(failures)
-    await sleep(Math.min(1000 * 2 ** (failures - 1), MAX_BACKOFF_MS))
+    // the wait ends early on abort: "Riprova ora" or the network coming back must not wait 30s
+    await Promise.race([
+      sleep(Math.min(1000 * 2 ** (failures - 1), MAX_BACKOFF_MS)),
+      new Promise<void>(resolve => signal?.addEventListener('abort', () => resolve(), { once: true })),
+    ])
     askStatus = retryWithStatus
   }
 }

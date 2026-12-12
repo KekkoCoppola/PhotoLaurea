@@ -96,7 +96,8 @@ export function useUploads(session: Session, onIdle: () => void) {
       hiddenAt = 0
       void getQueue().then(q => (long ? q.wake() : void q.drain(true)))
     }
-    const onOnline = () => void getQueue().then(q => q.drain(true))
+    // network back: cut short any wait between retries and go now
+    const onOnline = () => void getQueue().then(q => q.wake())
     const onShow = (e: PageTransitionEvent) => { if (e.persisted) void getQueue().then(q => q.wake()) }
     document.addEventListener('visibilitychange', onVisibility)
     window.addEventListener('online', onOnline)
@@ -187,7 +188,7 @@ export function useUploads(session: Session, onIdle: () => void) {
       await (await getQueue()).add(session.code, session.name, kind, blob, fileName, extra)
     },
     retryFailed: () => void getQueue().then(q => q.retryFailed()),
-    retryNow: () => void getQueue().then(q => q.drain(true)),
+    retryNow: () => void getQueue().then(q => q.wake()), // stops a retry wait, resumes now
     settle,
   }
 }

@@ -17,6 +17,8 @@ import VoiceSheet from './VoiceSheet'
 import { useFeed, type FeedUser } from './useFeed'
 import { useUploads, visibilityExtra } from './useUploads'
 import type { StoredKind } from '../upload/store'
+import { useObjectUrl } from './objectUrl'
+import UploadOverlay from './UploadOverlay'
 import './Home.css'
 
 const VISIBLE_CARDS = 3
@@ -57,18 +59,6 @@ function CardContent({ item }: { item: GalleryItem }) {
 
 // Something sent from this phone, shown in the guest's own stack before the feed has it.
 type LocalCard = { key: string; kind: StoredKind; blob: Blob; extra: Record<string, unknown>; progress: number; done: boolean }
-
-function useObjectUrl(blob: Blob | null) {
-  const [url, setUrl] = useState('')
-  useEffect(() => {
-    if (!blob) return
-    const next = URL.createObjectURL(blob)
-    // oxlint-disable-next-line react/set-state-in-effect -- mirrors an external object URL
-    setUrl(next)
-    return () => URL.revokeObjectURL(next)
-  }, [blob])
-  return blob ? url : ''
-}
 
 // Fills while sending, then turns into a tick. No numbers: the bar on top has the details.
 function Ring({ progress, done }: { progress: number; done: boolean }) {
@@ -192,8 +182,10 @@ function doneLabel(kinds: StoredKind[]): string {
   return 'Tutto inviato!'
 }
 
+// iOS already offers the camera in its picker; Android needs capture to show it at all.
+const OPENS_CAMERA = typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent)
+
 const FEED_CACHE_MS = 25_000 // the server keeps the feed 20s: one more look once it has expired
-const LONG_SEND_MS = 4000
 
 const GUIDE_KEY = 'photolaurea.guide'
 
@@ -234,16 +226,9 @@ export default function Home({ session, onLogout }: { session: Session; onLogout
     settle(new Set(own ? own.recent.map(i => i.id) : []))
   }, [feed.users, session.name, settle])
 
-  // After a few seconds of sending, a gentle word: leaving the page pauses the upload.
-  const [longSend, setLongSend] = useState(false)
-  useEffect(() => {
-    if (!uploads.busy) return
-    const timer = window.setTimeout(() => setLongSend(true), LONG_SEND_MS)
-    return () => {
-      window.clearTimeout(timer)
-      setLongSend(false)
-    }
-  }, [uploads.busy])
+  // Sending covers the page ("resta qui"); "Continua in sottofondo" shrinks it to the bar on
+  // top until the next upload starts.
+  const [sendHidden, setSendHidden] = useState(false)
   const [album, setAlbum] = useState<FeedUser | null>(null)
   const [voiceOpen, setVoiceOpen] = useState(false)
   const [textOpen, setTextOpen] = useState(false)
@@ -312,11 +297,12 @@ export default function Home({ session, onLogout }: { session: Session; onLogout
   const users = [...feedUsers].sort((a, b) => Number(sameName(b.name, session.name)) - Number(sameName(a.name, session.name)))
   const pendingKinds = uploads.pending.map(p => p.kind)
   const allMedia = pendingKinds.every(k => k === 'media')
-  const hint = uploads.notice === 'resumed'
-    ? (allMedia ? 'Riprendo l’invio delle tue foto…' : 'Riprendo l’invio…')
-    : !uploads.persistent
-      ? 'Tieni aperta la pagina finché non finisce'
-      : longSend && !uploads.stalled ? 'Resta qui un attimo, finisce da solo' : ''
+  const resumedHint = allMedia ? 'Riprendo l’invio delle tue foto…' : 'Riprendo l’invio…'
+  const hint = uploads.notice === 'resumed' ? resumedHint : !uploads.persistent ? 'Tieni aperta la pagina finché non finisce' : ''
+  const sendDone = !uploads.busy && uploads.notice === 'done'
+  const overlayOpen = !sendHidden && (uploads.busy || sendDone)
+  const sendingNow = uploads.pending.find(p => p.sending) ?? uploads.pending[0] ?? null
+  const overlayItem = sendingNow ?? uploads.landed[0] ?? null
 
   return (
     <div className="home">
@@ -333,8 +319,8 @@ export default function Home({ session, onLogout }: { session: Session; onLogout
         </h1>
       </header>
 
-      {(uploads.busy || uploads.failedCount > 0 || uploads.notice === 'done') && (
-        <div className={`home-upload${!uploads.busy && uploads.notice === 'done' && !uploads.failedCount ? ' is-done' : ''}`} role="status">
+      {((sendHidden && (uploads.busy || sendDone)) || (!uploads.busy && uploads.failedCount > 0)) && (
+        <div className={`home-upload${sendDone && !uploads.failedCount ? ' is-done' : ''}`} role="status">
           {uploads.busy ? (
             <>
               <div className="home-upload__row">
@@ -373,7 +359,7 @@ export default function Home({ session, onLogout }: { session: Session; onLogout
         </div>
       )}
 
-      {feed.status === 'ready' && feed.users.length === 0 && (
+      {feed.status === 'ready' && users.length === 0 && (
         <div className="home-empty">
           <p className="home-empty__title">Ancora nessuna foto</p>
           <p>Tocca la fotocamera e carica la prima!</p>
@@ -392,6 +378,21 @@ export default function Home({ session, onLogout }: { session: Session; onLogout
           />
         ))}
       </div>
+
+      {overlayOpen && (
+        <UploadOverlay
+          current={overlayItem && { kind: overlayItem.kind, blob: overlayItem.blob }}
+          title={sendDone ? doneLabel(uploads.doneKinds) : uploads.stalled ? 'Rete lenta' : sendingLabel(pendingKinds)}
+          hint={sendDone ? '' : uploads.stalled
+            ? 'Continuo a provare. È tutto salvato sul telefono: se esci, riparte quando torni.'
+            : hint || 'Resta qui, ci vuole un attimo'}
+          progress={uploads.progress}
+          stalled={uploads.stalled}
+          done={sendDone}
+          onRetry={uploads.retryNow}
+          onHide={() => setSendHidden(true)}
+        />
+      )}
 
       {album && (
         <Album
@@ -413,6 +414,7 @@ export default function Home({ session, onLogout }: { session: Session; onLogout
           // Queued in the background: the sheet closes at once, the bar on the home shows the upload.
           onUpload={async (text, visibility) => {
             const blob = new Blob([text], { type: 'text/plain;charset=utf-8' })
+            setSendHidden(false)
             await uploads.add('text', blob, 'messaggio.txt', { text, ...visibilityExtra(visibility) })
           }}
         />
@@ -422,6 +424,7 @@ export default function Home({ session, onLogout }: { session: Session; onLogout
         <VoiceSheet
           onClose={() => setVoiceOpen(false)}
           onUpload={async (blob, extension, durationMs, visibility) => {
+            setSendHidden(false)
             await uploads.add('voice', blob, `nota-vocale.${extension}`, {
               durationMs: Math.round(durationMs), ...visibilityExtra(visibility),
             })
@@ -432,10 +435,12 @@ export default function Home({ session, onLogout }: { session: Session; onLogout
       <input
         ref={fileRef}
         type="file"
-        // No capture: the phone offers "take a photo" or "photo library", several at once,
-        // and a photo from the camera app stays in the camera roll even if this page dies.
+        // A single type: Android Chrome opens the camera only when accept is not mixed.
         accept="image/*"
-        multiple
+        // Android: straight to the camera (without capture it only offers the gallery).
+        // iPhone: its own menu, "take a photo" or "photo library", several at once.
+        capture={OPENS_CAMERA ? 'environment' : undefined}
+        multiple={!OPENS_CAMERA}
         hidden
         onChange={e => {
           const files = Array.from(e.target.files ?? [])
@@ -448,7 +453,10 @@ export default function Home({ session, onLogout }: { session: Session; onLogout
         <PublishDialog
           title={uploads.drafts.length > 1 ? 'Chi può vederle?' : 'Chi può vederla?'}
           preview={<PhotoPreview blobs={uploads.drafts.map(d => d.blob)} />}
-          onChoose={visibility => void uploads.publish(uploads.drafts.map(d => d.id), visibility)}
+          onChoose={visibility => {
+            setSendHidden(false)
+            void uploads.publish(uploads.drafts.map(d => d.id), visibility)
+          }}
           onCancel={() => void uploads.discard(uploads.drafts.map(d => d.id))}
         />
       )}
