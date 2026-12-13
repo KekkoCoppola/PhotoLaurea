@@ -51,33 +51,29 @@ var ACTIONS_ = {
     forgetGuestCaches_(folder.name);
     return { avatarPreset: preset };
   },
-  // Home: every guest's latest photos. Cached briefly so a room full of phones polling stays cheap.
+  // Home: every guest's shared items (all of them, so albums open without a request).
+  // Cached briefly so a room full of phones polling stays cheap.
+  // req.since: the version the phone already has: if nothing changed, a tiny { unchanged } answer.
   // req.fresh: asked right after an upload, so the new file shows up at once (drops req.name's caches).
+  // req.expect: ids just uploaded; if Drive does not list them yet, the answer is not cached and
+  // says pending, so the phone asks again in a moment instead of everyone seeing a stale home.
   feed: function (req) {
     if (req.fresh) forgetGuestCaches_(req.name);
-    var cache = CacheService.getScriptCache();
-    var hit = cache.get('feed');
-    if (hit) return JSON.parse(hit);
-    var folders = guestFolders_();
-    var files = [];
-    for (var i = 0; i < folders.length; i += FEED_FOLDERS_PER_QUERY_) {
-      var parentsQ = folders.slice(i, i + FEED_FOLDERS_PER_QUERY_)
-        .map(function (f) { return "'" + f.id + "' in parents"; })
-        .join(' or ');
-      files = files.concat(driveList_(
-        '(' + parentsQ + ") and mimeType != 'application/vnd.google-apps.folder' and trashed = false",
-        'files(id,parents,createdTime,mimeType,appProperties,description,imageMediaMetadata(width,height,rotation),videoMediaMetadata(width,height))'
-      ));
+    var feed = readFeedCache_();
+    if (!feed) {
+      feed = buildFeed_(req.fresh ? req.expect : null);
+      if (!feed.pending) writeFeedCache_(feed);
     }
-    var data = { users: summarizeUsers(folders, files, FEED_RECENT_) };
-    try {
-      cache.put('feed', JSON.stringify(data), FEED_CACHE_SECONDS_);
-    } catch (err) {
-      // over the 100 KB cache limit: serve uncached
+    if (req.since && req.since === feed.version) {
+      return feed.pending ? { unchanged: true, version: feed.version, pending: true } : { unchanged: true, version: feed.version };
     }
+    var data = JSON.parse(feed.json);
+    data.version = feed.version;
+    if (feed.pending) data.pending = true;
     return data;
   },
   // One guest's whole album, newest first, with sizes for the two-column grid.
+  // The app uses it for the owner's own album (hidden items too) or when the feed has no items.
   // req.viewer: who is looking. The owner also gets the items hidden as "Solo io e Kekko".
   album: function (req) {
     var key = nameKey(req.name);
@@ -176,10 +172,62 @@ function openResumable_(req, folderId, size) {
 }
 
 var FEED_RECENT_ = 4; // 3 visible cards + 1 blurred "+N" card
+var FEED_PART_CHARS_ = 30000; // one cache value: at most 3 bytes a char, under the 100 KB limit
 var FEED_CACHE_SECONDS_ = 20;
 var FEED_FOLDERS_PER_QUERY_ = 40; // keeps the Drive q string well under its length limit
 
 var MEDIA_MAX_BYTES_ = 15 * 1024 * 1024;
+
+// Every guest folder and file, summarized: { json, version, pending }.
+function buildFeed_(expect) {
+  var folders = guestFolders_();
+  var files = [];
+  for (var i = 0; i < folders.length; i += FEED_FOLDERS_PER_QUERY_) {
+    var parentsQ = folders.slice(i, i + FEED_FOLDERS_PER_QUERY_)
+      .map(function (f) { return "'" + f.id + "' in parents"; })
+      .join(' or ');
+    files = files.concat(driveList_(
+      '(' + parentsQ + ") and mimeType != 'application/vnd.google-apps.folder' and trashed = false",
+      'files(id,parents,createdTime,mimeType,appProperties,description,imageMediaMetadata(width,height,rotation),videoMediaMetadata(width,height))'
+    ));
+  }
+  var json = JSON.stringify({ users: summarizeUsers(folders, files, FEED_RECENT_, true) });
+  return { json: json, version: feedVersion_(json), pending: missingIds(files, expect).length > 0 };
+}
+
+// Short fingerprint of the feed: same content, same version.
+function feedVersion_(json) {
+  var digest = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, json, Utilities.Charset.UTF_8);
+  return Utilities.base64EncodeWebSafe(digest).slice(0, 16);
+}
+
+// The feed is kept in pieces (it can outgrow one 100 KB cache value): 'feed:v' says how many.
+function readFeedCache_() {
+  var cache = CacheService.getScriptCache();
+  var head = cache.get('feed:v');
+  if (!head) return null;
+  var meta = JSON.parse(head);
+  var keys = [];
+  for (var i = 0; i < meta.parts; i++) keys.push('feed:p' + i);
+  var got = cache.getAll(keys);
+  var json = '';
+  for (var j = 0; j < keys.length; j++) {
+    if (got[keys[j]] == null) return null; // a piece expired first: rebuild
+    json += got[keys[j]];
+  }
+  return { json: json, version: meta.version, pending: false };
+}
+
+function writeFeedCache_(feed) {
+  var parts = splitString(feed.json, FEED_PART_CHARS_);
+  var values = { 'feed:v': JSON.stringify({ version: feed.version, parts: parts.length }) };
+  parts.forEach(function (p, i) { values['feed:p' + i] = p; });
+  try {
+    CacheService.getScriptCache().putAll(values, FEED_CACHE_SECONDS_);
+  } catch (err) {
+    // cache unavailable or too big: serve uncached
+  }
+}
 
 function albumCacheKey_(key, own) {
   return 'album:' + key + (own ? ':own' : '');
@@ -214,7 +262,7 @@ function driveUpdate_(id, body) {
 // After a change, the home and both views of that guest's album must not serve stale data.
 function forgetGuestCaches_(guestName) {
   var key = nameKey(guestName);
-  CacheService.getScriptCache().removeAll(['feed', albumCacheKey_(key, false), albumCacheKey_(key, true)]);
+  CacheService.getScriptCache().removeAll(['feed:v', albumCacheKey_(key, false), albumCacheKey_(key, true)]);
 }
 
 // Drive v3 files.get metadata, or null if the file does not exist / is not visible.

@@ -143,7 +143,8 @@ function pickAvatar(files) {
 // folders: [{id, name}]; files: Drive v3 [{id, parents, createdTime, mimeType, appProperties}].
 // Profile photos never count as gallery items; the newest one becomes avatarId.
 // Sorted by most recent upload first. createdTime is RFC 3339 UTC, so string order = time order.
-function summarizeUsers(folders, files, recentLimit) {
+// withItems: also every shared item of each guest, newest first, so an album opens without a request.
+function summarizeUsers(folders, files, recentLimit, withItems) {
   var byFolder = {};
   folders.forEach(function (f) {
     byFolder[f.id] = { name: f.name, preset: avatarPresetOf(f), files: [], media: [] };
@@ -163,7 +164,7 @@ function summarizeUsers(folders, files, recentLimit) {
     .filter(function (u) { return u.media.length > 0; })
     .map(function (u) {
       u.media.sort(function (a, b) { return a.createdTime < b.createdTime ? 1 : a.createdTime > b.createdTime ? -1 : 0; });
-      return {
+      var user = {
         name: u.name,
         avatarId: pickAvatar(u.files),
         avatarPreset: u.preset,
@@ -171,6 +172,8 @@ function summarizeUsers(folders, files, recentLimit) {
         lastUpload: u.media[0].createdTime,
         recent: u.media.slice(0, recentLimit).map(toItem),
       };
+      if (withItems) user.items = u.media.map(toItem);
+      return user;
     })
     .sort(function (a, b) { return a.lastUpload < b.lastUpload ? 1 : a.lastUpload > b.lastUpload ? -1 : 0; });
 }
@@ -204,6 +207,22 @@ function canManage(folder, rootId, requesterName) {
   if (!folder || !rootId || !nameKey(requesterName)) return false;
   if ((folder.parents || []).indexOf(rootId) === -1) return false;
   return nameKey(folder.name) === nameKey(requesterName);
+}
+
+// Ids the client just uploaded that Drive's listing does not show yet (its search index lags a
+// few seconds behind an upload). files: Drive v3 [{id}]; ids: anything, only strings are checked.
+function missingIds(files, ids) {
+  if (!Array.isArray(ids)) return [];
+  var seen = {};
+  files.forEach(function (f) { seen[f.id] = true; });
+  return ids.filter(function (id) { return typeof id === 'string' && id && !seen[id]; });
+}
+
+// A long string in pieces that each fit one CacheService value (100 KB; a char is at most 3 bytes).
+function splitString(s, size) {
+  var parts = [];
+  for (var i = 0; i < s.length; i += size) parts.push(s.slice(i, i + size));
+  return parts.length ? parts : [''];
 }
 
 var AVATAR_PRESETS = ['1', '2', '3', '4', '5', '6'];

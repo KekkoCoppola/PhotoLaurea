@@ -6,23 +6,32 @@ export type AlbumItem = GalleryItem
 
 type AlbumState = { items: AlbumItem[]; status: 'loading' | 'ready' | 'error' }
 
-export function useAlbum(code: string, name: string, viewer: string) {
-  const [state, setState] = useState<AlbumState>({ items: [], status: 'loading' })
+// seed: every shared item of that guest, already in the home feed.
+// - Someone else's album: shown straight from the seed, no request (it follows the feed).
+// - Your own album: shown from the seed at once, then the album request adds what you hid
+//   ("Solo io e Kekko"), which the feed never carries.
+// - No seed (older backend, or only hidden items): loads as before.
+export function useAlbum(code: string, name: string, viewer: string, own = false, seed?: AlbumItem[]) {
+  const fromSeedOnly = !own && seed !== undefined
+  const [state, setState] = useState<AlbumState>(() =>
+    seed ? { items: seed, status: 'ready' } : { items: [], status: 'loading' })
 
   const load = useCallback(async () => {
     try {
       const data = await callApi<{ items: AlbumItem[] }>('album', { code, name, viewer })
       setState({ items: data.items, status: 'ready' })
     } catch {
-      setState(prev => ({ ...prev, status: 'error' }))
+      // with the seed on screen a failed refresh changes nothing
+      setState(prev => (prev.status === 'ready' ? prev : { ...prev, status: 'error' }))
     }
   }, [code, name, viewer])
 
   useEffect(() => {
+    if (fromSeedOnly) return
     // load() sets state only after the network answers.
     // oxlint-disable-next-line react/set-state-in-effect
     void load()
-  }, [load])
+  }, [load, fromSeedOnly])
 
   const retry = () => {
     setState(prev => ({ ...prev, status: 'loading' }))
@@ -38,5 +47,6 @@ export function useAlbum(code: string, name: string, viewer: string) {
         : prev.items.map(i => (i.id === id ? { ...i, ...change } : i)),
     }))
 
+  if (fromSeedOnly) return { items: seed, status: 'ready' as const, retry, patchItem }
   return { ...state, retry, patchItem }
 }
