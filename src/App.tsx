@@ -82,20 +82,22 @@ export default function App() {
     setWelcomed(false)
   }
 
-  if (!session.avatarId && !session.avatarPreset) {
-    return (
-      <ProfileStep
-        onUpload={async photo => {
-          const avatarId = await sendFile(session, photo, 'profilo.jpg', 'avatar')
-          setSession({ ...session, avatarId })
-        }}
-        onPickPreset={async preset => {
-          await callApi('setAvatarPreset', { code: session.code, name: session.name, preset })
-          setSession({ ...session, avatarPreset: preset })
-        }}
-      />
-    )
+  // A new selfie replaces a site avatar (the backend clears it too), and vice versa.
+  async function uploadAvatar(photo: Blob) {
+    const current = session!
+    const avatarId = await sendFile(current, photo, 'profilo.jpg', 'avatar')
+    setSession({ code: current.code, name: current.name, avatarId })
   }
 
-  return <Home session={session} onLogout={logout} />
+  async function pickPreset(preset: string) {
+    const current = session!
+    await callApi('setAvatarPreset', { code: current.code, name: current.name, preset })
+    setSession({ ...current, avatarPreset: preset })
+  }
+
+  if (!session.avatarId && !session.avatarPreset) {
+    return <ProfileStep onUpload={uploadAvatar} onPickPreset={pickPreset} />
+  }
+
+  return <Home session={session} onLogout={logout} onUploadAvatar={uploadAvatar} onPickPreset={pickPreset} />
 }

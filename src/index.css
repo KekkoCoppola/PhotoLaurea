@@ -52,6 +52,43 @@ main { padding: 16px; }
 .cta:disabled { opacity: 0.4; cursor: default; }
 .cta:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 3px; }
 
+/* Back arrow / close X: same glass square everywhere (album, profile, photo, sheets).
+   Phones opened from another app often have no back gesture, so these are always visible. */
+.page-back,
+.close-btn {
+  flex: none;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: rgb(255 255 255 / 0.75);
+  color: var(--ink);
+  cursor: pointer;
+  box-shadow: 0 6px 18px -10px rgb(0 0 0 / 0.25);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 120ms ease, background-color 150ms ease;
+}
+.close-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+.page-back:active:not(:disabled),
+.close-btn:active:not(:disabled) { transform: scale(0.94); background: #fff; }
+.page-back:disabled,
+.close-btn:disabled { opacity: 0.4; cursor: default; }
+.page-back:focus-visible,
+.close-btn:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  outline-offset: 3px;
+}
+
 @keyframes screen-fade {
   from { opacity: 0; transform: translateY(10px); }
 }

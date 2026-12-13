@@ -2,6 +2,21 @@
   background: var(--bg);
 }
 
+.profile-step.has-back {
+  position: relative;
+}
+
+.profile-step__back {
+  position: absolute;
+  top: max(16px, env(safe-area-inset-top));
+  left: 20px;
+  z-index: 2;
+}
+
+.profile-step.has-back .profile-step__head {
+  margin-top: max(56px, 8vh);
+}
+
 .profile-step__head {
   margin-top: 6vh;
   text-align: center;
