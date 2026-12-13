@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import cap from '../assets/cap.png'
 import { avatarSrc } from '../avatars/avatars'
 import { callApi } from '../api/client'
@@ -19,19 +19,23 @@ import { useUploads, visibilityExtra } from './useUploads'
 import type { StoredKind } from '../upload/store'
 import { useObjectUrl } from './objectUrl'
 import UploadOverlay from './UploadOverlay'
+import ProfileView, { MyPicture, type Me } from './ProfileView'
+import ProfileStep from '../welcome/ProfileStep'
 import './Home.css'
 
 const VISIBLE_CARDS = 3
 
 
-function Avatar({ user }: { user: FeedUser }) {
-  const [broken, setBroken] = useState(false)
+// localUrl: the guest's own selfie just taken on this phone, before Drive has its thumbnail.
+function Avatar({ user, localUrl }: { user: FeedUser; localUrl?: string | null }) {
+  const [broken, setBroken] = useState('')
   const preset = avatarSrc(user.avatarPreset)
   if (preset) return <img className="home-avatar home-avatar--preset" src={preset} alt="" />
-  if (!user.avatarId || broken) {
+  const src = localUrl ?? (user.avatarId ? thumbnailUrl(user.avatarId, 160) : null)
+  if (!src || broken === src) {
     return <span className="home-avatar home-avatar--empty" aria-hidden="true">{user.name.charAt(0).toUpperCase()}</span>
   }
-  return <img className="home-avatar" src={thumbnailUrl(user.avatarId, 160)} alt="" onError={() => setBroken(true)} />
+  return <img className="home-avatar" src={src} alt="" onError={() => setBroken(src)} />
 }
 
 function CardContent({ item }: { item: GalleryItem }) {
@@ -106,7 +110,9 @@ const sameName = (a: string, b: string) =>
 
 type Entry = { local: LocalCard; item?: undefined } | { item: GalleryItem; local?: undefined }
 
-function UserStack({ user, now, own, local = [], onOpen }: { user: FeedUser; now: Date; own: boolean; local?: LocalCard[]; onOpen: () => void }) {
+function UserStack({ user, now, own, local = [], avatarUrl, onOpen }: {
+  user: FeedUser; now: Date; own: boolean; local?: LocalCard[]; avatarUrl?: string | null; onOpen: () => void
+}) {
   // What this phone is sending comes first, then what the feed already has.
   const entries: Entry[] = [...local.map(l => ({ local: l })), ...user.recent.map(item => ({ item }))]
   const shown = entries.slice(0, VISIBLE_CARDS)
@@ -142,7 +148,7 @@ function UserStack({ user, now, own, local = [], onOpen }: { user: FeedUser; now
 
       <span className="home-user__meta">
         <span className="home-user__name">
-          <Avatar user={user} />
+          <Avatar user={user} localUrl={avatarUrl} />
           <span className="home-user__title">{user.name}</span>
         </span>
         {own && <span className="home-user__you">(Tu)</span>}
@@ -189,7 +195,18 @@ const FEED_CACHE_MS = 25_000 // the server keeps the feed 20s: one more look onc
 
 const GUIDE_KEY = 'photolaurea.guide'
 
-export default function Home({ session, onLogout }: { session: Session; onLogout: () => void }) {
+type Props = {
+  session: Session
+  onLogout: () => void
+  onUploadAvatar: (photo: Blob) => Promise<void>
+  onPickPreset: (preset: string) => Promise<void>
+}
+
+// Pages that replace the home (it stays mounted, just hidden): the whole document scrolls on
+// every page, so Safari's address bar behaves the same everywhere.
+type ProfilePage = 'view' | 'edit'
+
+export default function Home({ session, onLogout, onUploadAvatar, onPickPreset }: Props) {
   const feed = useFeed(session.code, session.name)
 
   // If this guest's folder has been deleted on Drive, log out (on open and when coming back).
@@ -264,18 +281,60 @@ export default function Home({ session, onLogout }: { session: Session; onLogout
     return () => window.clearInterval(timer)
   }, [])
 
-  // The album is a history entry, so the phone's back gesture closes it.
+  const [profilePage, setProfilePage] = useState<ProfilePage | null>(null)
+  // A selfie just taken here: shown at once, Drive needs a moment to make its thumbnail.
+  const [localAvatar, setLocalAvatar] = useState<Blob | null>(null)
+  const localAvatarUrl = useObjectUrl(localAvatar)
+
+  // Album and profile pages are history entries, so the phone's back gesture closes them.
   useEffect(() => {
+    // We put the scroll back ourselves when a page closes.
+    if ('scrollRestoration' in window.history) window.history.scrollRestoration = 'manual'
     // Back from a focused photo lands on the album entry ({album}); only leaving that closes the album.
-    const onPop = (e: PopStateEvent) => { if (!(e.state && e.state.album)) setAlbum(null) }
+    const onPop = (e: PopStateEvent) => {
+      if (!(e.state && e.state.album)) setAlbum(null)
+      const page = e.state?.profile
+      setProfilePage(page === 'view' || page === 'edit' ? page : null)
+    }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [])
 
+  // Opening a page starts it from the top; closing it brings the home back where it was.
+  const pageOpen = album !== null || profilePage !== null
+  const homeScroll = useRef(0)
+  const wasOpen = useRef(false)
+  useLayoutEffect(() => {
+    if (pageOpen === wasOpen.current) return
+    wasOpen.current = pageOpen
+    window.scrollTo(0, pageOpen ? 0 : homeScroll.current)
+  }, [pageOpen])
+
   function openAlbum(user: FeedUser) {
+    homeScroll.current = window.scrollY
     window.history.pushState({ album: user.name }, '')
     setAlbum(user)
   }
+
+  function openProfile() {
+    homeScroll.current = window.scrollY
+    window.history.pushState({ profile: 'view' }, '')
+    setProfilePage('view')
+  }
+
+  function editProfile() {
+    window.history.pushState({ profile: 'edit' }, '')
+    setProfilePage('edit')
+  }
+
+  // Saved: straight back to the home (past the big picture), which shows the new one.
+  function afterAvatarChange() {
+    void feed.refresh(true)
+    if (window.history.state?.profile === 'edit') window.history.go(-2)
+    else setProfilePage(null)
+  }
+
+  const me: Me = { name: session.name, avatarId: session.avatarId, avatarPreset: session.avatarPreset, localUrl: localAvatarUrl }
 
   // What this phone is sending, newest first, then what it just sent. "Solo io e Kekko" never
   // shows in the home, so it does not get a card here either.
@@ -294,7 +353,12 @@ export default function Home({ session, onLogout }: { session: Session; onLogout
   const feedUsers = feed.users.some(u => sameName(u.name, session.name)) || !localCards.length
     ? feed.users
     : [{ name: session.name, avatarId: session.avatarId ?? null, avatarPreset: session.avatarPreset ?? null, count: 0, lastUpload: now.toISOString(), recent: [] }, ...feed.users]
-  const users = [...feedUsers].sort((a, b) => Number(sameName(b.name, session.name)) - Number(sameName(a.name, session.name)))
+  const users = [...feedUsers]
+    .sort((a, b) => Number(sameName(b.name, session.name)) - Number(sameName(a.name, session.name)))
+    // this phone knows the guest's own picture first (the feed is cached for a few seconds)
+    .map(u => (sameName(u.name, session.name)
+      ? { ...u, avatarId: session.avatarId ?? null, avatarPreset: session.avatarPreset ?? null }
+      : u))
   const pendingKinds = uploads.pending.map(p => p.kind)
   const allMedia = pendingKinds.every(k => k === 'media')
   const resumedHint = allMedia ? 'Riprendo l’invio delle tue foto…' : 'Riprendo l’invio…'
@@ -305,7 +369,12 @@ export default function Home({ session, onLogout }: { session: Session; onLogout
   const overlayItem = sendingNow ?? uploads.landed[0] ?? null
 
   return (
-    <div className="home">
+    <>
+    <div className="home" hidden={pageOpen}>
+      <button className="home-me" type="button" onClick={openProfile} aria-label="La tua foto profilo">
+        <MyPicture me={me} px={160} className="home-me__pic" />
+      </button>
+
       <button className="home-help" type="button" onClick={() => setGuide(true)} aria-label="Come funziona">
         ?
       </button>
@@ -373,11 +442,57 @@ export default function Home({ session, onLogout }: { session: Session; onLogout
             now={now}
             own={sameName(user.name, session.name)}
             local={sameName(user.name, session.name) ? localCards : undefined}
+            avatarUrl={sameName(user.name, session.name) ? localAvatarUrl : undefined}
             onOpen={() => openAlbum(user)}
             key={user.name}
           />
         ))}
       </div>
+
+      <input
+        ref={fileRef}
+        type="file"
+        // A single type: Android Chrome opens the camera only when accept is not mixed.
+        accept="image/*"
+        // Android: straight to the camera (without capture it only offers the gallery).
+        // iPhone: its own menu, "take a photo" or "photo library", several at once.
+        capture={OPENS_CAMERA ? 'environment' : undefined}
+        multiple={!OPENS_CAMERA}
+        hidden
+        onChange={e => {
+          const files = Array.from(e.target.files ?? [])
+          e.target.value = ''
+          // saved on the phone at once; the question below opens from what was saved
+          if (files.length) void uploads.pick(files)
+        }}
+      />
+      <div className="home-actions">
+        <button className="home-mini" type="button" data-tour="text" aria-label="Scrivi un messaggio" onClick={() => setTextOpen(true)}>
+          <PencilIcon />
+        </button>
+        <button className="home-mini" type="button" data-tour="voice" aria-label="Registra una nota vocale" onClick={() => setVoiceOpen(true)}>
+          <MicIcon size={24} />
+        </button>
+        <button
+          className="home-fab"
+          type="button"
+          data-tour="camera"
+          aria-label="Scatta o scegli una foto"
+          onClick={() => {
+            void callApi('ping').catch(() => {}) // warm the backend while the camera is open
+            fileRef.current?.click()
+          }}
+        >
+          <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.3l1.2-1.7A1.5 1.5 0 0 1 10.2 3.6h3.6a1.5 1.5 0 0 1 1.2.7L16.2 6h1.3A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z"
+              fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"
+            />
+            <circle cx="12" cy="12.5" r="3.4" fill="none" stroke="currentColor" strokeWidth="1.7" />
+          </svg>
+        </button>
+      </div>
+    </div>
 
       {overlayOpen && (
         <UploadOverlay
@@ -403,6 +518,24 @@ export default function Home({ session, onLogout }: { session: Session; onLogout
           count={album.count}
           onChanged={() => void feed.refresh()}
           onClose={() => window.history.back()}
+        />
+      )}
+
+      {profilePage === 'view' && <ProfileView me={me} onBack={() => window.history.back()} onChange={editProfile} />}
+
+      {profilePage === 'edit' && (
+        <ProfileStep
+          onBack={() => window.history.back()}
+          onUpload={async photo => {
+            await onUploadAvatar(photo)
+            setLocalAvatar(photo)
+            afterAvatarChange()
+          }}
+          onPickPreset={async preset => {
+            await onPickPreset(preset)
+            setLocalAvatar(null)
+            afterAvatarChange()
+          }}
         />
       )}
 
@@ -432,23 +565,6 @@ export default function Home({ session, onLogout }: { session: Session; onLogout
         />
       )}
 
-      <input
-        ref={fileRef}
-        type="file"
-        // A single type: Android Chrome opens the camera only when accept is not mixed.
-        accept="image/*"
-        // Android: straight to the camera (without capture it only offers the gallery).
-        // iPhone: its own menu, "take a photo" or "photo library", several at once.
-        capture={OPENS_CAMERA ? 'environment' : undefined}
-        multiple={!OPENS_CAMERA}
-        hidden
-        onChange={e => {
-          const files = Array.from(e.target.files ?? [])
-          e.target.value = ''
-          // saved on the phone at once; the question below opens from what was saved
-          if (files.length) void uploads.pick(files)
-        }}
-      />
       {uploads.drafts.length > 0 && (
         <PublishDialog
           title={uploads.drafts.length > 1 ? 'Chi può vederle?' : 'Chi può vederla?'}
@@ -460,32 +576,6 @@ export default function Home({ session, onLogout }: { session: Session; onLogout
           onCancel={() => void uploads.discard(uploads.drafts.map(d => d.id))}
         />
       )}
-      <div className="home-actions">
-        <button className="home-mini" type="button" data-tour="text" aria-label="Scrivi un messaggio" onClick={() => setTextOpen(true)}>
-          <PencilIcon />
-        </button>
-        <button className="home-mini" type="button" data-tour="voice" aria-label="Registra una nota vocale" onClick={() => setVoiceOpen(true)}>
-          <MicIcon size={24} />
-        </button>
-        <button
-          className="home-fab"
-          type="button"
-          data-tour="camera"
-          aria-label="Scatta o scegli una foto"
-          onClick={() => {
-            void callApi('ping').catch(() => {}) // warm the backend while the camera is open
-            fileRef.current?.click()
-          }}
-        >
-          <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true">
-            <path
-              d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.3l1.2-1.7A1.5 1.5 0 0 1 10.2 3.6h3.6a1.5 1.5 0 0 1 1.2.7L16.2 6h1.3A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z"
-              fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"
-            />
-            <circle cx="12" cy="12.5" r="3.4" fill="none" stroke="currentColor" strokeWidth="1.7" />
-          </svg>
-        </button>
-      </div>
-    </div>
+    </>
   )
 }

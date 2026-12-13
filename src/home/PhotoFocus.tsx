@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { thumbnailUrl, videoPreviewUrl } from '../drive/urls'
 import type { Visibility } from './Album'
 import ConfirmDialog from './ConfirmDialog'
-import { CheckIcon, EyeIcon, PauseIcon, PlayIcon, TrashIcon } from './icons'
+import { CheckIcon, CloseIcon, EyeIcon, PauseIcon, PlayIcon, TrashIcon } from './icons'
 import { kindOf } from './items'
 import { springEasing } from './spring'
 import type { AlbumItem } from './useAlbum'
@@ -16,7 +16,8 @@ type Props = {
   item: AlbumItem
   from: DOMRect // where the tile sits in the grid: the photo flies out of it and back into it
   closing: boolean
-  onClose: () => void // ask to close (tap outside, Esc)
+  instant?: boolean // close without flying back (the iPhone back swipe already animated)
+  onClose: () => void // ask to close (X, tap outside, Esc)
   onClosed: () => void // fly-back finished
   own?: boolean // the viewer's own item: show Visibilità / Elimina under the card
   onVisibility?: (visibility: Visibility) => Promise<void>
@@ -220,7 +221,7 @@ function VoicePlayer({ code, item }: { code: string; item: AlbumItem }) {
 }
 
 export default function PhotoFocus({
-  code, item, from, closing, onClose, onClosed, own = false, onVisibility, onDelete, onDeleted,
+  code, item, from, closing, instant = false, onClose, onClosed, own = false, onVisibility, onDelete, onDeleted,
 }: Props) {
   const frameRef = useRef<HTMLDivElement>(null)
   const backdropRef = useRef<HTMLDivElement>(null)
@@ -250,6 +251,10 @@ export default function PhotoFocus({
   // Fly back into the grid, then unmount.
   useLayoutEffect(() => {
     if (!closing) return
+    if (instant) {
+      onClosed()
+      return
+    }
     const quick = reducedMotion()
     const fly = frameRef.current?.animate([{ transform: 'none' }, { transform: fromTransform }], {
       duration: quick ? 1 : CLOSE_MS,
@@ -313,6 +318,11 @@ export default function PhotoFocus({
           </a>
         )}
       </div>
+      {!closing && !vanishing && (
+        <button className="close-btn focus__close" type="button" onClick={onClose} aria-label="Chiudi">
+          <CloseIcon />
+        </button>
+      )}
       {showActions && !closing && !vanishing && (
         <OwnerActions
           top={to.top + to.height + 16}

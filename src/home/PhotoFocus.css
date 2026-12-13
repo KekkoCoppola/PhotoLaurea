@@ -13,6 +13,20 @@
   backdrop-filter: blur(40px) saturate(1.1);
   -webkit-backdrop-filter: blur(40px) saturate(1.1);
   cursor: zoom-out;
+  touch-action: none; /* dragging on the blur must not scroll the album underneath */
+}
+
+/* Visible way out, top right (no back gesture in many in-app browsers) */
+.focus__close {
+  position: fixed;
+  top: max(14px, env(safe-area-inset-top));
+  right: max(14px, calc((100vw - 480px) / 2 + 14px));
+  z-index: 2;
+  animation: focus-close-in 260ms 120ms ease-out backwards;
+}
+
+@keyframes focus-close-in {
+  from { opacity: 0; transform: scale(0.8); }
 }
 
 .focus__frame {

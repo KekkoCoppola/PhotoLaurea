@@ -8,6 +8,7 @@ type Phase = 'starting' | 'live' | 'blocked' | 'review' | 'sending' | 'avatars' 
 type Props = {
   onUpload: (photo: Blob) => Promise<void>
   onPickPreset: (preset: string) => Promise<void> // one of the site avatars instead of a photo
+  onBack?: () => void // changing the picture later from the home: a way back without changing it
 }
 
 const ArrowIcon = () => (
@@ -40,7 +41,7 @@ function blockedMessage(e: unknown): string {
 const UNSUPPORTED = 'Questo browser non può usare la fotocamera. Scegli una foto dalla galleria.'
 const cameraSupported = () => Boolean(navigator.mediaDevices?.getUserMedia)
 
-export default function ProfileStep({ onUpload, onPickPreset }: Props) {
+export default function ProfileStep({ onUpload, onPickPreset, onBack }: Props) {
   const [phase, setPhase] = useState<Phase>(() => (cameraSupported() ? 'starting' : 'blocked'))
   const [notice, setNotice] = useState(() => (cameraSupported() ? '' : UNSUPPORTED))
   const [photo, setPhoto] = useState<{ blob: Blob; url: string } | null>(null)
@@ -188,7 +189,20 @@ export default function ProfileStep({ onUpload, onPickPreset }: Props) {
   const showPhotoImg = (phase === 'review' || phase === 'sending') && photo
 
   return (
-    <div className="screen profile-step">
+    <div className={`screen profile-step${onBack ? ' has-back' : ''}`}>
+      {onBack && (
+        <button
+          className="page-back profile-step__back"
+          type="button"
+          onClick={onBack}
+          disabled={phase === 'sending' || phase === 'saving'}
+          aria-label="Torna indietro"
+        >
+          <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+            <path d="M12.5 4.5 7 10l5.5 5.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </button>
+      )}
       <div className="profile-step__head">
         <h1 className="profile-step__title">{picking ? 'Scegli un avatar' : 'Scattati una foto'}</h1>
         <p className="profile-step__subtitle">Sarà la tua foto profilo, così tutti sapranno chi ha scattato.</p>

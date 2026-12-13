@@ -1,0 +1,95 @@
+/* The guest's own picture, as a page of its own (the home is hidden meanwhile) */
+.profile-view {
+  box-sizing: border-box;
+  min-height: 100dvh;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: max(16px, env(safe-area-inset-top)) 20px max(28px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: var(--bg);
+  animation: screen-fade 320ms ease-out backwards;
+}
+
+.profile-view__head {
+  align-self: stretch;
+  display: flex;
+}
+
+.profile-view__stage {
+  flex: 1 1 auto;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 0;
+}
+
+.profile-view__pic {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: min(86vw, 380px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  object-fit: cover;
+  background: #e8e8ed;
+  border: 6px solid #fff;
+  box-shadow: 0 30px 60px -28px rgb(0 0 0 / 0.4), 0 2px 6px rgb(0 0 0 / 0.06);
+  animation: profile-view-pop 520ms 60ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+.profile-view__pic.is-preset { background: #fff; }
+.profile-view__pic.is-empty {
+  font-size: 120px;
+  font-weight: 700;
+  color: var(--ink-muted);
+}
+
+.profile-view__text {
+  text-align: center;
+}
+.profile-view__text h1 {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.profile-view__text p {
+  margin: 6px 0 0;
+  font-size: 16px;
+  color: var(--ink-muted);
+}
+
+/* Small black pill, not the big onboarding button */
+.profile-view__change {
+  margin-top: 26px;
+  min-height: 48px;
+  padding: 0 22px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ink);
+  color: #fff;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 12px 24px -12px rgb(0 0 0 / 0.55);
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 120ms ease;
+}
+.profile-view__change:active { transform: scale(0.96); }
+.profile-view__change:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  outline-offset: 3px;
+}
+
+@keyframes profile-view-pop {
+  from { opacity: 0; transform: scale(0.9); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .profile-view, .profile-view__pic { animation: none; }
+}

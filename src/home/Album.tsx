@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { callApi } from '../api/client'
 import { thumbnailUrl } from '../drive/urls'
 import { EyeOffIcon, MicIcon } from './icons'
 import { kindOf } from './items'
 import { splitColumns } from './masonry'
 import PhotoFocus from './PhotoFocus'
+import { IS_IOS } from './platform'
 import { useAlbum, type AlbumItem } from './useAlbum'
 import { formatDuration } from './voice'
 import './Album.css'
@@ -60,13 +61,21 @@ function Tile({ item, hidden, onOpen }: { item: AlbumItem; hidden: boolean; onOp
   )
 }
 
-type Focus = { item: AlbumItem; from: DOMRect; closing: boolean }
+// instant: closed by the iPhone back swipe, which has already animated the page away.
+type Focus = { item: AlbumItem; from: DOMRect; closing: boolean; instant?: boolean }
 
 export default function Album({ code, name, viewer, own, count, onChanged, onClose }: Props) {
   const album = useAlbum(code, name, viewer)
   const shownCount = album.status === 'ready' ? album.items.length : count
   const columns = splitColumns(album.items, 2)
   const [focus, setFocus] = useState<Focus | null>(null)
+  // true while a close we asked for (X, tap outside, Esc) travels through history.back()
+  const selfBack = useRef(false)
+
+  function closeFocus() {
+    selfBack.current = true
+    window.history.back()
+  }
 
   // Owner actions. The backend checks again that the file is in the viewer's folder.
   async function setVisibility(item: AlbumItem, visibility: Visibility) {
@@ -89,7 +98,7 @@ export default function Album({ code, name, viewer, own, count, onChanged, onClo
     onChanged()
   }
 
-  // A focused photo is a history entry too: back gesture / Esc / tap outside fly it home.
+  // A focused photo is a history entry too: back gesture / Esc / X / tap outside fly it home.
   function openPhoto(item: AlbumItem, from: DOMRect) {
     window.history.pushState({ album: name, photo: item.id }, '')
     setFocus({ item, from, closing: false })
@@ -97,9 +106,15 @@ export default function Album({ code, name, viewer, own, count, onChanged, onClo
 
   useEffect(() => {
     const onPop = (e: PopStateEvent) => {
-      if (!(e.state && e.state.photo)) setFocus(f => (f ? { ...f, closing: true } : f))
+      const instant = IS_IOS && !selfBack.current
+      selfBack.current = false
+      if (!(e.state && e.state.photo)) setFocus(f => (f ? { ...f, closing: true, instant } : f))
     }
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') window.history.back() }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      selfBack.current = true
+      window.history.back()
+    }
     window.addEventListener('popstate', onPop)
     window.addEventListener('keydown', onKey)
     return () => {
@@ -108,17 +123,20 @@ export default function Album({ code, name, viewer, own, count, onChanged, onClo
     }
   }, [])
 
-  // The album scrolls on its own; freeze the home underneath so it keeps its position.
+  // While a photo is open the page must not scroll: the photo flies back to where its tile was.
+  const focused = focus !== null
   useEffect(() => {
-    const previous = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    return () => { document.body.style.overflow = previous }
-  }, [])
+    if (!focused) return
+    const root = document.documentElement
+    const previous = root.style.overflow
+    root.style.overflow = 'hidden'
+    return () => { root.style.overflow = previous }
+  }, [focused])
 
   return (
-    <div className={`album${focus ? ' is-focused' : ''}`} role="dialog" aria-modal="true" aria-labelledby="album-title">
+    <section className="album" aria-labelledby="album-title">
       <header className="album-head">
-        <button className="album-back" type="button" onClick={onClose} aria-label="Torna indietro">
+        <button className="page-back" type="button" onClick={onClose} aria-label="Torna indietro">
           <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
             <path d="M12.5 4.5 7 10l5.5 5.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
@@ -175,10 +193,11 @@ export default function Album({ code, name, viewer, own, count, onChanged, onClo
           item={focus.item}
           from={focus.from}
           closing={focus.closing}
-          onClose={() => window.history.back()}
+          instant={focus.instant}
+          onClose={closeFocus}
           onClosed={() => setFocus(null)}
         />
       )}
-    </div>
+    </section>
   )
 }

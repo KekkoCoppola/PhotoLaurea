@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import ConfirmDialog from './ConfirmDialog'
+import { CloseIcon } from './icons'
+import { IS_IOS } from './platform'
 import './Sheet.css'
 
 type Props = {
@@ -18,7 +20,7 @@ type Props = {
 const EASE_OUT = 'cubic-bezier(0.2, 0.8, 0.2, 1)'
 
 // Bottom sheet shared by the voice note and the message: slides up, the home blurs behind.
-// Tapping outside or the phone's back gesture closes it; if there is unsent content, a confirm
+// The X, tapping outside or the phone's back gesture close it; if there is unsent content, a confirm
 // pops up first. The sheet owns one history entry, recognised by a token.
 export default function Sheet({
   label, dirty, busy = false, confirmTitle, confirmText, onDirtyLeave, onClose, className = '', children,
@@ -89,6 +91,10 @@ export default function Sheet({
         window.history.pushState({ sheet: token.current }, '')
         onDirtyLeaveRef.current?.()
         setConfirm(true)
+      } else if (IS_IOS) {
+        // the back swipe has already slid the page away: no second slide-down
+        leaving.current = true
+        onClose()
       } else {
         close()
       }
@@ -114,6 +120,9 @@ export default function Sheet({
 
       <div className={`sheet__panel ${className}`} ref={panelRef}>
         <span className="sheet__grabber" aria-hidden="true" />
+        <button className="close-btn sheet__close" type="button" onClick={tapOutside} disabled={busy} aria-label="Chiudi">
+          <CloseIcon />
+        </button>
         {children(leave)}
       </div>
 

@@ -30,6 +30,17 @@
   align-items: center;
 }
 
+.sheet__close {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  width: 38px;
+  height: 38px;
+  box-shadow: none;
+  background: #f2f2f7;
+  border-color: transparent;
+}
+
 .sheet__grabber {
   flex: none;
   width: 40px;

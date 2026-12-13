@@ -5,15 +5,13 @@
   --album-glass: rgb(255 255 255 / 0.75);
   --album-edge: var(--line);
 
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
+  /* A page of its own: the home is hidden and the whole document scrolls, so Safari's
+     address bar behaves the same here as everywhere else. */
+  min-height: 100dvh;
   background: var(--album-bg);
   color: var(--album-ink);
-  animation: album-in 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  /* backwards only: a transform left on the page would trap position:fixed children */
+  animation: album-in 320ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 }
 
 /* ---------- header ---------- */
@@ -30,36 +28,10 @@
   background: linear-gradient(to bottom, rgb(245 245 247 / 0.94) 55%, rgb(245 245 247 / 0));
 }
 
-.album-back,
 .album-head__spacer {
   flex: none;
   width: 52px;
   height: 52px;
-}
-
-.album-back {
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--album-edge);
-  border-radius: 18px;
-  background: var(--album-glass);
-  color: var(--album-ink);
-  cursor: pointer;
-  box-shadow: 0 6px 18px -10px rgb(0 0 0 / 0.25);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  -webkit-tap-highlight-color: transparent;
-  transition: transform 120ms ease, background-color 150ms ease;
-}
-
-.album-back:active {
-  transform: scale(0.94);
-  background: #fff;
-}
-
-.album-back:focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent);
-  outline-offset: 3px;
 }
 
 .album-head__text {
@@ -100,10 +72,6 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-}
-
-.album.is-focused {
-  overflow: hidden; /* keep the tile where the photo will fly back to */
 }
 
 .album-tile {
