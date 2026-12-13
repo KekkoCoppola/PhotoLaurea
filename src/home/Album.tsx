@@ -16,6 +16,7 @@ type Props = {
   viewer: string // who is looking (the owner also sees hidden items)
   own: boolean // the viewer's own album: items can be hidden or deleted
   count: number // from the home feed, shown until the album answers
+  seed?: AlbumItem[] // every shared item, from the home feed: the album opens at once with these
   onChanged: () => void // an owner change happened: refresh the home
   onClose: () => void
 }
@@ -64,8 +65,8 @@ function Tile({ item, hidden, onOpen }: { item: AlbumItem; hidden: boolean; onOp
 // instant: closed by the iPhone back swipe, which has already animated the page away.
 type Focus = { item: AlbumItem; from: DOMRect; closing: boolean; instant?: boolean }
 
-export default function Album({ code, name, viewer, own, count, onChanged, onClose }: Props) {
-  const album = useAlbum(code, name, viewer)
+export default function Album({ code, name, viewer, own, count, seed, onChanged, onClose }: Props) {
+  const album = useAlbum(code, name, viewer, own, seed)
   const shownCount = album.status === 'ready' ? album.items.length : count
   const columns = splitColumns(album.items, 2)
   const [focus, setFocus] = useState<Focus | null>(null)

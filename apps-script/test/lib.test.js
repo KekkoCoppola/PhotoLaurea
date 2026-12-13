@@ -6,7 +6,7 @@ import { expect, test } from 'vitest'
 
 const ctx = {}
 runInNewContext(readFileSync(new URL('../src/lib.js', import.meta.url), 'utf8'), ctx)
-const { normalizeName, nameKey, buildDriveFileName, buildAvatarFileName, uploadMeta, isValidCode, summarizeUsers, albumItems, pickAvatar, isServableVoice, isPrivate, canManage, avatarPresetOf, findGuestFolder } = ctx
+const { normalizeName, nameKey, buildDriveFileName, buildAvatarFileName, uploadMeta, isValidCode, summarizeUsers, albumItems, pickAvatar, isServableVoice, isPrivate, canManage, avatarPresetOf, findGuestFolder, missingIds, splitString } = ctx
 
 test('normalizeName pulisce', () => {
   expect(normalizeName('  Paolo   Rossi ')).toBe('Paolo Rossi')
@@ -268,4 +268,34 @@ test('findGuestFolder: per nome ignorando maiuscole, null se non c’è', () => 
   expect(findGuestFolder(folders, 'francesco  COPPOLA').id).toBe('f')
   expect(findGuestFolder(folders, 'Giulia')).toBeNull()
   expect(findGuestFolder(folders, '')).toBeNull()
+})
+
+test('summarizeUsers withItems: tutti gli elementi condivisi, più recenti prima, senza avatar né privati', () => {
+  const folders = [{ id: 'fA', name: 'Anna' }]
+  const f = (id, t, appProperties) => ({ id, parents: ['fA'], createdTime: t, mimeType: 'image/jpeg', appProperties })
+  const files = [
+    f('a1', '2026-11-20T09:00:00Z'),
+    f('a2', '2026-11-20T11:00:00Z'),
+    f('a3', '2026-11-20T10:00:00Z'),
+    f('av', '2026-11-20T12:00:00Z', { photolaurea: 'avatar' }),
+    f('ap', '2026-11-20T13:00:00Z', { visibility: 'private' }),
+  ]
+  const [anna] = summarizeUsers(folders, files, 2, true)
+  expect(anna.items.map(i => i.id)).toEqual(['a2', 'a3', 'a1'])
+  expect(anna.recent.map(i => i.id)).toEqual(['a2', 'a3'])
+  expect(summarizeUsers(folders, files, 2)[0].items).toBeUndefined()
+})
+
+test('missingIds: gli id caricati che Drive non elenca ancora', () => {
+  const files = [{ id: 'a' }, { id: 'b' }]
+  expect([...missingIds(files, ['a', 'c'])]).toEqual(['c'])
+  expect([...missingIds(files, ['a', 'b'])]).toEqual([])
+  expect([...missingIds(files, null)]).toEqual([])
+  expect([...missingIds(files, [3, '', 'z'])]).toEqual(['z'])
+})
+
+test('splitString: pezzi della misura data, ricomponibili', () => {
+  expect([...splitString('abcdefg', 3)]).toEqual(['abc', 'def', 'g'])
+  expect([...splitString('', 3)]).toEqual([''])
+  expect(splitString('àè'.repeat(50), 7).join('')).toBe('àè'.repeat(50))
 })

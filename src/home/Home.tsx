@@ -61,6 +61,18 @@ function CardContent({ item }: { item: GalleryItem }) {
   )
 }
 
+// The finger is down on a stack: start fetching the first tiles of that album, so they are
+// (nearly) there when it opens a moment later. Same URLs as the album grid, so the browser reuses them.
+const ALBUM_PRELOAD = 6
+const preloaded = new Set<string>()
+function preloadAlbum(user: FeedUser) {
+  for (const item of (user.items ?? user.recent).slice(0, ALBUM_PRELOAD)) {
+    if (!hasThumbnail(item) || preloaded.has(item.id)) continue
+    preloaded.add(item.id)
+    new Image().src = thumbnailUrl(item.id, 600)
+  }
+}
+
 // Something sent from this phone, shown in the guest's own stack before the feed has it.
 type LocalCard = { key: string; kind: StoredKind; blob: Blob; extra: Record<string, unknown>; progress: number; done: boolean }
 
@@ -123,7 +135,13 @@ function UserStack({ user, now, own, local = [], avatarUrl, onOpen }: {
   const place = cardPlacement(cards)
 
   return (
-    <button type="button" className="home-user" onClick={onOpen} aria-label={`Apri l’album di ${user.name}`}>
+    <button
+      type="button"
+      className="home-user"
+      onPointerDown={() => preloadAlbum(user)}
+      onClick={onOpen}
+      aria-label={`Apri l’album di ${user.name}`}
+    >
       <span className="home-stack">
         {shown.map((entry, i) => entry.local ? (
           <span
@@ -191,8 +209,6 @@ function doneLabel(kinds: StoredKind[]): string {
 // iOS already offers the camera in its picker; Android needs capture to show it at all.
 const OPENS_CAMERA = typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent)
 
-const FEED_CACHE_MS = 25_000 // the server keeps the feed 20s: one more look once it has expired
-
 const GUIDE_KEY = 'photolaurea.guide'
 
 type Props = {
@@ -227,9 +243,8 @@ export default function Home({ session, onLogout, onUploadAvatar, onPickPreset }
       document.removeEventListener('visibilitychange', check)
     }
   }, [session.code, session.name])
-  const uploads = useUploads(session, () => {
-    void feed.refresh(true)
-    window.setTimeout(() => void feed.refresh(), FEED_CACHE_MS)
+  const uploads = useUploads(session, sharedIds => {
+    void feed.refresh(true, sharedIds)
   })
   const fileRef = useRef<HTMLInputElement>(null)
   const { settle } = uploads
@@ -359,6 +374,8 @@ export default function Home({ session, onLogout, onUploadAvatar, onPickPreset }
     .map(u => (sameName(u.name, session.name)
       ? { ...u, avatarId: session.avatarId ?? null, avatarPreset: session.avatarPreset ?? null }
       : u))
+  // The open album follows the feed: new items from that guest show up without reopening it.
+  const albumUser = album && (users.find(u => sameName(u.name, album.name)) ?? album)
   const pendingKinds = uploads.pending.map(p => p.kind)
   const allMedia = pendingKinds.every(k => k === 'media')
   const resumedHint = allMedia ? 'Riprendo l’invio delle tue foto…' : 'Riprendo l’invio…'
@@ -509,13 +526,14 @@ export default function Home({ session, onLogout, onUploadAvatar, onPickPreset }
         />
       )}
 
-      {album && (
+      {albumUser && (
         <Album
           code={session.code}
-          name={album.name}
+          name={albumUser.name}
           viewer={session.name}
-          own={sameName(album.name, session.name)}
-          count={album.count}
+          own={sameName(albumUser.name, session.name)}
+          count={albumUser.count}
+          seed={albumUser.items}
           onChanged={() => void feed.refresh()}
           onClose={() => window.history.back()}
         />

@@ -38,12 +38,14 @@ const EMPTY: QueueSnapshot = { pending: [], failed: 0, drafts: [], progress: 0, 
 
 // Background upload queue for photos, messages and voice notes, saved on the phone so nothing
 // is lost when the page is closed: it resumes by itself when the page comes back.
-export function useUploads(session: Session, onIdle: () => void) {
+// onIdle(sharedIds): the queue is empty; sharedIds = what it sent that everyone can see.
+export function useUploads(session: Session, onIdle: (sharedIds: string[]) => void) {
   const [snap, setSnap] = useState<QueueSnapshot>(EMPTY)
   const [landed, setLanded] = useState<Landed[]>([])
   const [notice, setNotice] = useState<'resumed' | 'done' | null>(null)
   const [doneKinds, setDoneKinds] = useState<StoredKind[]>([]) // what the last batch sent, for "Foto arrivate!"
   const sentKinds = useRef<StoredKind[]>([])
+  const sentShared = useRef<string[]>([])
   const onIdleRef = useRef(onIdle)
   useEffect(() => { onIdleRef.current = onIdle }, [onIdle])
 
@@ -52,6 +54,7 @@ export function useUploads(session: Session, onIdle: () => void) {
     let unsubscribe = () => {}
     handlers.onSent = (rec, driveId) => {
       sentKinds.current.push(rec.kind)
+      if (rec.extra.visibility !== 'private') sentShared.current.push(driveId)
       setLanded(prev => [{ driveId, kind: rec.kind, blob: rec.blob, extra: rec.extra, at: Date.now() }, ...prev])
     }
     handlers.onIdle = () => {
@@ -60,7 +63,9 @@ export function useUploads(session: Session, onIdle: () => void) {
         sentKinds.current = []
         setNotice('done')
       }
-      onIdleRef.current()
+      const shared = sentShared.current
+      sentShared.current = []
+      onIdleRef.current(shared)
     }
     void getQueue().then(async q => {
       if (!alive) return
