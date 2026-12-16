@@ -10,6 +10,7 @@ import Tour from '../tour/Tour'
 import { MicIcon, PencilIcon } from './icons'
 import PublishDialog from './PublishDialog'
 import { hasThumbnail, kindOf, type GalleryItem } from './items'
+import { eventSubtitle } from './eventSubtitle'
 import { timeAgo } from './relativeTime'
 import { formatDuration } from './voice'
 import TextSheet from './TextSheet'
@@ -292,8 +293,15 @@ export default function Home({ session, onLogout, onUploadAvatar, onPickPreset }
   const now = new Date(Math.max(tickAt, feed.fetchedAt))
 
   useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') setTickAt(Date.now())
+    }
     const timer = window.setInterval(() => setTickAt(Date.now()), 30_000)
-    return () => window.clearInterval(timer)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
   }, [])
 
   const [profilePage, setProfilePage] = useState<ProfilePage | null>(null)
@@ -384,6 +392,7 @@ export default function Home({ session, onLogout, onUploadAvatar, onPickPreset }
   const overlayOpen = !sendHidden && (uploads.busy || sendDone)
   const sendingNow = uploads.pending.find(p => p.sending) ?? uploads.pending[0] ?? null
   const overlayItem = sendingNow ?? uploads.landed[0] ?? null
+  const subtitle = eventSubtitle(now)
 
   return (
     <>
@@ -403,6 +412,7 @@ export default function Home({ session, onLogout, onUploadAvatar, onPickPreset }
         <h1>
           Laurea<strong>Kekko</strong>
         </h1>
+        {subtitle && <p className="home-title__subtitle">{subtitle}</p>}
       </header>
 
       {((sendHidden && (uploads.busy || sendDone)) || (!uploads.busy && uploads.failedCount > 0)) && (
