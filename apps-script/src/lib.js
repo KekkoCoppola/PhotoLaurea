@@ -38,6 +38,10 @@ function buildAvatarFileName(date) {
 
 var TEXT_MAX_LENGTH = 1000;
 
+function normalizeText(raw) {
+  return String(raw == null ? '' : raw).trim().slice(0, TEXT_MAX_LENGTH).trim();
+}
+
 // Drive metadata for a new upload, tagged in appProperties.photolaurea:
 // 'avatar' = profile photo (left out of the gallery); 'text' = message, also kept in the
 // description so listings carry it; 'voice' = voice note with its duration (Drive has none for audio).
@@ -50,7 +54,7 @@ function uploadMeta(kind, original, date, extra) {
   if (kind === 'text') {
     meta = {
       name: 'TESTO_' + romeStamp(date) + '.txt',
-      description: String(extra.text == null ? '' : extra.text).trim().slice(0, TEXT_MAX_LENGTH),
+      description: normalizeText(extra.text),
       appProperties: { photolaurea: 'text' },
     };
   } else if (kind === 'voice') {
@@ -82,6 +86,10 @@ function tagOf(file) {
 
 function isAvatarFile(file) {
   return tagOf(file) === 'avatar';
+}
+
+function isTextFile(file) {
+  return tagOf(file) === 'text';
 }
 
 // "Solo io e Kekko": kept on Drive, left out of the home and of other guests' view of the album.

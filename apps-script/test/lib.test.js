@@ -6,7 +6,7 @@ import { expect, test } from 'vitest'
 
 const ctx = {}
 runInNewContext(readFileSync(new URL('../src/lib.js', import.meta.url), 'utf8'), ctx)
-const { normalizeName, nameKey, buildDriveFileName, buildAvatarFileName, uploadMeta, isValidCode, summarizeUsers, albumItems, pickAvatar, isServableVoice, isPrivate, canManage, avatarPresetOf, findGuestFolder, missingIds, splitString } = ctx
+const { normalizeName, normalizeText, nameKey, buildDriveFileName, buildAvatarFileName, uploadMeta, isValidCode, summarizeUsers, albumItems, pickAvatar, isServableVoice, isPrivate, isTextFile, canManage, avatarPresetOf, findGuestFolder, missingIds, splitString } = ctx
 
 test('normalizeName pulisce', () => {
   expect(normalizeName('  Paolo   Rossi ')).toBe('Paolo Rossi')
@@ -298,4 +298,15 @@ test('splitString: pezzi della misura data, ricomponibili', () => {
   expect([...splitString('abcdefg', 3)]).toEqual(['abc', 'def', 'g'])
   expect([...splitString('', 3)]).toEqual([''])
   expect(splitString('àè'.repeat(50), 7).join('')).toBe('àè'.repeat(50))
+})
+
+test('normalizeText e isTextFile per modifica note', () => {
+  expect(normalizeText('  Auguri!  ')).toBe('Auguri!')
+  expect(normalizeText('   \n\t  ')).toBe('')
+  expect(normalizeText(null)).toBe('')
+  expect(normalizeText('a'.repeat(1200))).toHaveLength(1000)
+  expect(isTextFile({ appProperties: { photolaurea: 'text' } })).toBe(true)
+  expect(isTextFile({ appProperties: { photolaurea: 'voice' } })).toBe(false)
+  expect(isTextFile({ appProperties: {} })).toBe(false)
+  expect(isTextFile({})).toBe(false)
 })

@@ -82,20 +82,43 @@
   background: #fff;
 }
 
+.focus__frame--editable {
+  transition: top 220ms ease, height 220ms ease;
+}
+
 .focus__text {
   position: absolute;
   inset: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  margin: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   padding: 26px 24px 30px;
   color: var(--ink);
+  font: inherit;
   font-size: 19px;
   line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   /* content appears once the card has mostly landed (it is stretched while flying) */
   animation: focus-content 220ms 200ms ease-out both;
+}
+
+.focus__text--edit {
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  caret-color: var(--ink);
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.focus__text--edit::placeholder {
+  color: #c7c7cc;
 }
 
 /* ---------- voice note player ---------- */
@@ -203,6 +226,10 @@
   animation: focus-content 220ms 260ms ease-out both;
 }
 
+.focus-actions--editable {
+  transition: top 220ms ease;
+}
+
 .focus-actions__row {
   display: flex;
   align-items: center;
@@ -252,6 +279,7 @@
   position: absolute;
   top: calc(100% + 4px);
   left: 50%;
+  z-index: 2;
   transform: translateX(-50%);
   min-width: 200px;
   padding: 6px;
@@ -290,13 +318,60 @@
   color: var(--danger);
 }
 
+.focus-actions__retry {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.focus-actions__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink-muted);
+  animation: focus-status-in 160ms ease-out both;
+}
+
+.focus-actions__status.is-saved {
+  color: var(--ink);
+}
+
+.focus-actions__spinner {
+  flex: none;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid rgb(29 29 31 / 0.16);
+  border-top-color: var(--ink-muted);
+  animation: voice-spin 800ms linear infinite;
+}
+
+@keyframes focus-status-in {
+  from { opacity: 0; transform: translateY(-2px); }
+}
+
 @keyframes focus-menu {
   from { opacity: 0; transform: translateX(-50%) translateY(-4px); }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .focus__frame--editable,
+  .focus-actions--editable {
+    transition: none;
+  }
   .focus-actions,
-  .focus-actions__menu {
+  .focus-actions__menu,
+  .focus-actions__status {
     animation: none;
   }
 }

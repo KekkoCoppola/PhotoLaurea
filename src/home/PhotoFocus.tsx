@@ -5,6 +5,7 @@ import type { Visibility } from './Album'
 import ConfirmDialog from './ConfirmDialog'
 import { CheckIcon, CloseIcon, EyeIcon, PauseIcon, PlayIcon, TrashIcon } from './icons'
 import { kindOf } from './items'
+import { MESSAGE_MAX_LENGTH, NoteAutosaver, type SaveStatus } from './noteAutosave'
 import { springEasing } from './spring'
 import type { AlbumItem } from './useAlbum'
 import { formatDuration, waveform } from './voice'
@@ -23,6 +24,7 @@ type Props = {
   onVisibility?: (visibility: Visibility) => Promise<void>
   onDelete?: () => Promise<void>
   onDeleted?: () => void // the card has faded out after a delete
+  onEditText?: (text: string) => Promise<void>
 }
 
 const ACTIONS_SPACE = 64 // room under the card for the owner's actions
@@ -33,9 +35,12 @@ const BARS = 36
 const OPEN_MS = 650
 const CLOSE_MS = 520
 
+type Rect = { left: number; top: number; width: number; height: number }
+type Viewport = { top: number; height: number }
+
 // Centered, large but not fullscreen; keeps the photo's own proportions.
 // With owner actions the card is a little smaller and sits higher, actions below it.
-function targetRect(ratio: number, withActions: boolean) {
+function targetRect(ratio: number, withActions: boolean): Rect {
   const vw = window.innerWidth
   const vh = window.innerHeight
   const r = Math.min(2.2, Math.max(0.5, ratio))
@@ -45,14 +50,30 @@ function targetRect(ratio: number, withActions: boolean) {
   return { left: (vw - width) / 2, top: (vh - height - extra) / 2, width, height }
 }
 
+// When the mobile keyboard opens while editing a note, lift and fit the card + actions above it.
+function fitViewport(to: Rect, viewport: Viewport | null): Rect {
+  if (!viewport) return to
+  const topPad = 66 // room for the top-right close button
+  const bottomPad = 92 // room for Visibilità / Elimina + save status under the card
+  const maxHeight = Math.max(96, viewport.height - topPad - bottomPad)
+  const height = Math.min(to.height, maxHeight)
+  const centered = viewport.top + (viewport.height - height - bottomPad + 16) / 2
+  const minTop = viewport.top + topPad
+  const maxTop = Math.max(minTop, viewport.top + viewport.height - height - bottomPad)
+  const top = Math.max(minTop, Math.min(centered, maxTop))
+  return { left: to.left, top, width: to.width, height }
+}
+
 // Owner actions under the card: plain text buttons, Visibilità (grey, menu) and Elimina (red).
 function OwnerActions({
-  top, visibility, onVisibility, onDelete,
+  top, visibility, onVisibility, onDelete, saveStatus = 'idle', onRetrySave,
 }: {
   top: number
   visibility: Visibility
   onVisibility: (v: Visibility) => Promise<void>
   onDelete: () => Promise<void>
+  saveStatus?: SaveStatus
+  onRetrySave?: () => void
 }) {
   const [menu, setMenu] = useState(false)
   const [confirm, setConfirm] = useState(false)
@@ -92,7 +113,7 @@ function OwnerActions({
   ]
 
   return (
-    <div className="focus-actions" style={{ top }}>
+    <div className={`focus-actions${saveStatus !== 'idle' || onRetrySave ? ' focus-actions--editable' : ''}`} style={{ top }}>
       <div className="focus-actions__row">
         <div className="focus-actions__menu-wrap">
           <button
@@ -129,7 +150,30 @@ function OwnerActions({
           Elimina
         </button>
       </div>
-      {error && <p className="focus-actions__error" role="alert">{error}</p>}
+      {error ? (
+        <p className="focus-actions__error" role="alert">{error}</p>
+      ) : saveStatus === 'saving' ? (
+        <p className="focus-actions__status" role="status" aria-live="polite">
+          <span className="focus-actions__spinner" aria-hidden="true" />
+          <span>Salvataggio…</span>
+        </p>
+      ) : saveStatus === 'saved' ? (
+        <p className="focus-actions__status is-saved" role="status" aria-live="polite">
+          <CheckIcon size={15} />
+          <span>Salvato</span>
+        </p>
+      ) : saveStatus === 'empty' ? (
+        <p className="focus-actions__error" role="status">Il messaggio non può essere vuoto</p>
+      ) : saveStatus === 'error' ? (
+        <p className="focus-actions__error" role="alert">
+          Salvataggio non riuscito.{' '}
+          {onRetrySave && (
+            <button type="button" className="focus-actions__retry" onClick={onRetrySave}>
+              Riprova
+            </button>
+          )}
+        </p>
+      ) : null}
       {confirm && (
         <ConfirmDialog
           title="Eliminare questo elemento?"
@@ -221,20 +265,68 @@ function VoicePlayer({ code, item }: { code: string; item: AlbumItem }) {
 }
 
 export default function PhotoFocus({
-  code, item, from, closing, instant = false, onClose, onClosed, own = false, onVisibility, onDelete, onDeleted,
+  code, item, from, closing, instant = false, onClose, onClosed, own = false, onVisibility, onDelete, onDeleted, onEditText,
 }: Props) {
   const frameRef = useRef<HTMLDivElement>(null)
   const backdropRef = useRef<HTMLDivElement>(null)
+  const textRef = useRef<HTMLTextAreaElement>(null)
+  const autosaverRef = useRef<NoteAutosaver | null>(null)
+  const onEditTextRef = useRef(onEditText)
+  useEffect(() => { onEditTextRef.current = onEditText }, [onEditText])
+  const closingRef = useRef(closing)
+  useEffect(() => { closingRef.current = closing }, [closing])
+
   const kind = kindOf(item)
   const showActions = own && Boolean(onVisibility && onDelete)
+  const editableText = kind === 'text' && own && Boolean(onEditText)
   const [to] = useState(() => targetRect(kind === 'voice' ? VOICE_RATIO : item.ratio, showActions))
+  const [viewport, setViewport] = useState<Viewport | null>(null)
   const [vanishing, setVanishing] = useState(false)
   const [sharp, setSharp] = useState(false)
+  const [draft, setDraft] = useState(() => item.text ?? '')
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle')
+
+  useEffect(() => {
+    if (!editableText) return
+    const saver = new NoteAutosaver({
+      initialText: item.text ?? '',
+      save: text => onEditTextRef.current!(text),
+      onStatus: setSaveStatus,
+    })
+    autosaverRef.current = saver
+    return () => {
+      saver.flush()
+      saver.dispose()
+      autosaverRef.current = null
+    }
+    // Only recreate if the focused note or editability changes.
+    // oxlint-disable-next-line react/exhaustive-deps
+  }, [item.id, editableText])
+
+  useEffect(() => {
+    if (!editableText) return
+    const vv = window.visualViewport
+    if (!vv) return
+    const update = () => {
+      if (closingRef.current) return
+      const keyboardOpen = window.innerHeight - vv.height > 100
+      setViewport(keyboardOpen ? { top: vv.offsetTop, height: vv.height } : null)
+    }
+    update()
+    vv.addEventListener('resize', update)
+    vv.addEventListener('scroll', update)
+    return () => {
+      vv.removeEventListener('resize', update)
+      vv.removeEventListener('scroll', update)
+    }
+  }, [editableText])
+
+  const rect = editableText ? fitViewport(to, viewport) : to
 
   // Transform that puts the centered frame exactly over the grid tile.
   const fromTransform =
-    `translate(${from.left - to.left}px, ${from.top - to.top}px) ` +
-    `scale(${from.width / to.width}, ${from.height / to.height})`
+    `translate(${from.left - rect.left}px, ${from.top - rect.top}px) ` +
+    `scale(${from.width / rect.width}, ${from.height / rect.height})`
 
   // Fly out of the grid with a spring.
   useLayoutEffect(() => {
@@ -251,6 +343,8 @@ export default function PhotoFocus({
   // Fly back into the grid, then unmount.
   useLayoutEffect(() => {
     if (!closing) return
+    textRef.current?.blur()
+    autosaverRef.current?.flush()
     if (instant) {
       onClosed()
       return
@@ -278,6 +372,7 @@ export default function PhotoFocus({
   // Deleted: the card shrinks and fades in place (there is no tile left to fly back to).
   async function deleteAndVanish() {
     await onDelete?.()
+    autosaverRef.current?.dispose()
     setVanishing(true)
     const quick = reducedMotion()
     const fade = frameRef.current?.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(0.9)' }], {
@@ -298,7 +393,7 @@ export default function PhotoFocus({
   return createPortal(
     <div className="focus" role="dialog" aria-modal="true" aria-label={labels[kind]}>
       <div className="focus__backdrop" ref={backdropRef} onClick={onClose} />
-      <div className={`focus__frame focus__frame--${kind}`} ref={frameRef} style={to}>
+      <div className={`focus__frame focus__frame--${kind}${editableText ? ' focus__frame--editable' : ''}`} ref={frameRef} style={rect}>
         {(kind === 'photo' || kind === 'video') && (
           <>
             <img src={thumbnailUrl(item.id, 600)} alt="" />
@@ -310,7 +405,27 @@ export default function PhotoFocus({
             />
           </>
         )}
-        {kind === 'text' && <div className="focus__text">{item.text}</div>}
+        {kind === 'text' && (
+          editableText ? (
+            <textarea
+              ref={textRef}
+              className="focus__text focus__text--edit"
+              value={draft}
+              onChange={e => {
+                const next = e.target.value
+                setDraft(next)
+                autosaverRef.current?.onChange(next)
+              }}
+              onBlur={() => autosaverRef.current?.flush()}
+              placeholder="Lascia un messaggio..."
+              aria-label="Messaggio"
+              maxLength={MESSAGE_MAX_LENGTH}
+              readOnly={closing || vanishing}
+            />
+          ) : (
+            <div className="focus__text">{item.text}</div>
+          )
+        )}
         {kind === 'voice' && <VoicePlayer code={code} item={item} />}
         {isVideo && (
           <a className="focus__play" href={videoPreviewUrl(item.id)} target="_blank" rel="noreferrer" aria-label="Guarda il video">
@@ -325,10 +440,12 @@ export default function PhotoFocus({
       )}
       {showActions && !closing && !vanishing && (
         <OwnerActions
-          top={to.top + to.height + 16}
+          top={rect.top + rect.height + 16}
           visibility={item.visibility === 'private' ? 'private' : 'all'}
           onVisibility={v => onVisibility!(v)}
           onDelete={deleteAndVanish}
+          saveStatus={editableText ? saveStatus : 'idle'}
+          onRetrySave={editableText ? () => autosaverRef.current?.retry() : undefined}
         />
       )}
     </div>,

@@ -534,7 +534,7 @@ export default function Home({ session, onLogout, onUploadAvatar, onPickPreset }
           own={sameName(albumUser.name, session.name)}
           count={albumUser.count}
           seed={albumUser.items}
-          onChanged={() => void feed.refresh()}
+          onChanged={() => void feed.refresh(true)}
           onClose={() => window.history.back()}
         />
       )}

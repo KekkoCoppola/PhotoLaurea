@@ -106,6 +106,17 @@ var ACTIONS_ = {
     forgetGuestCaches_(target.folder.name);
     return { id: target.id, visibility: visibility || 'all' };
   },
+  // Owner only: updates a text note (both the .txt content and Drive description).
+  editText: function (req) {
+    var target = ownedFile_(req);
+    if (!isTextFile(target.file)) throw apiError_('BAD_REQUEST');
+    var text = normalizeText(req.text);
+    if (!text) throw apiError_('BAD_REQUEST');
+    driveUpdateText_(target.id, text);
+    driveUpdate_(target.id, { description: text });
+    forgetGuestCaches_(target.folder.name);
+    return { id: target.id, text: text, ratio: textRatio(text) };
+  },
   // Owner only: moves the file to the Drive trash (Kekko can still restore it for 30 days).
   deleteItem: function (req) {
     var target = ownedFile_(req);
@@ -237,11 +248,11 @@ function albumCacheKey_(key, own) {
 function ownedFile_(req) {
   var id = String(req.id || '');
   if (!/^[A-Za-z0-9_-]{10,}$/.test(id)) throw apiError_('BAD_REQUEST');
-  var file = driveGet_(id, 'id,parents,trashed');
+  var file = driveGet_(id, 'id,parents,trashed,appProperties');
   if (!file || file.trashed || !file.parents || !file.parents[0]) throw apiError_('FORBIDDEN');
   var folder = driveGet_(file.parents[0], 'name,parents');
   if (!canManage(folder, prop_('ROOT_FOLDER_ID'), req.name)) throw apiError_('FORBIDDEN');
-  return { id: id, folder: folder };
+  return { id: id, file: file, folder: folder };
 }
 
 // Drive v3 files.update (metadata only).
@@ -255,6 +266,24 @@ function driveUpdate_(id, body) {
   });
   if (res.getResponseCode() !== 200) {
     console.error('files.update failed: ' + res.getResponseCode() + ' ' + res.getContentText());
+    throw apiError_('UPSTREAM');
+  }
+}
+
+// Drive v3 files.update (plain text content, so the .txt on Drive matches the description).
+function driveUpdateText_(id, text) {
+  var res = UrlFetchApp.fetch(
+    'https://www.googleapis.com/upload/drive/v3/files/' + encodeURIComponent(id) + '?uploadType=media&fields=id',
+    {
+      method: 'patch',
+      contentType: 'text/plain;charset=utf-8',
+      payload: text,
+      headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+      muteHttpExceptions: true,
+    }
+  );
+  if (res.getResponseCode() !== 200) {
+    console.error('files.update media failed: ' + res.getResponseCode() + ' ' + res.getContentText());
     throw apiError_('UPSTREAM');
   }
 }

@@ -91,6 +91,15 @@ export default function Album({ code, name, viewer, own, count, seed, onChanged,
     await callApi('deleteItem', { code, name: viewer, id: item.id })
   }
 
+  async function editText(item: AlbumItem, text: string) {
+    const res = await callApi<{ id: string; text: string; ratio: number }>('editText', {
+      code, name: viewer, id: item.id, text,
+    })
+    album.patchItem(item.id, { text: res.text })
+    setFocus(f => (f && f.item.id === item.id ? { ...f, item: { ...f.item, text: res.text } } : f))
+    onChanged()
+  }
+
   // Deleted: the card has faded out; drop the tile and the photo's history entry.
   function afterDelete(item: AlbumItem) {
     album.patchItem(item.id, null)
@@ -186,11 +195,13 @@ export default function Album({ code, name, viewer, own, count, seed, onChanged,
 
       {focus && (
         <PhotoFocus
+          key={focus.item.id}
           code={code}
           own={own}
           onVisibility={v => setVisibility(focus.item, v)}
           onDelete={() => deleteItem(focus.item)}
           onDeleted={() => afterDelete(focus.item)}
+          onEditText={own ? text => editText(focus.item, text) : undefined}
           item={focus.item}
           from={focus.from}
           closing={focus.closing}
