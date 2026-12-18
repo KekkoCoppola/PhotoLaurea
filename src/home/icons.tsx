@@ -16,6 +16,28 @@ export const PencilIcon = ({ size = 22 }: { size?: number }) => (
   </svg>
 )
 
+export const CameraIcon = ({ size = 22 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+    <path
+      d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.3l1.2-1.7A1.5 1.5 0 0 1 10.2 3.6h3.6a1.5 1.5 0 0 1 1.2.7L16.2 6h1.3A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z"
+      fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"
+    />
+    <circle cx="12" cy="12.5" r="3.4" fill="none" stroke="currentColor" strokeWidth="1.7" />
+  </svg>
+)
+
+// The classic "photos" picture: a frame with a sun and two hills.
+export const PhotosIcon = ({ size = 22 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+    <rect x="3.5" y="4.5" width="17" height="15" rx="3" fill="none" stroke="currentColor" strokeWidth="1.7" />
+    <circle cx="9" cy="9.6" r="1.6" fill="none" stroke="currentColor" strokeWidth="1.7" />
+    <path
+      d="M3.8 17l5-4.6 3.6 3.2 3-2.6 4.8 4.2"
+      fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"
+    />
+  </svg>
+)
+
 export const PlayIcon = ({ size = 14 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.8v8.4L10 6z" fill="currentColor" /></svg>
 )

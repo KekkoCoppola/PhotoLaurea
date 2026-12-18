@@ -7,7 +7,7 @@ import type { Session } from '../session/session'
 import Album from './Album'
 import { cardPlacement } from './stackLayout'
 import Tour from '../tour/Tour'
-import { MicIcon, PencilIcon } from './icons'
+import { CameraIcon, MicIcon, PencilIcon, PhotosIcon } from './icons'
 import PublishDialog from './PublishDialog'
 import { hasThumbnail, kindOf, type GalleryItem } from './items'
 import { eventSubtitle } from './eventSubtitle'
@@ -211,7 +211,6 @@ function doneLabel(kinds: StoredKind[]): string {
 }
 
 // iOS already offers the camera in its picker; Android needs capture to show it at all.
-const OPENS_CAMERA = typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent)
 
 const GUIDE_KEY = 'photolaurea.guide'
 
@@ -250,7 +249,29 @@ export default function Home({ session, onLogout, onUploadAvatar, onPickPreset }
   const uploads = useUploads(session, sharedIds => {
     void feed.refresh(true, sharedIds)
   })
-  const fileRef = useRef<HTMLInputElement>(null)
+  const cameraRef = useRef<HTMLInputElement>(null)
+  const galleryRef = useRef<HTMLInputElement>(null)
+  const [photoMenu, setPhotoMenu] = useState(false)
+
+  // The photo menu closes on Esc; a tap anywhere else lands on its scrim (below).
+  useEffect(() => {
+    if (!photoMenu) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setPhotoMenu(false) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [photoMenu])
+
+  function choosePhotos(input: HTMLInputElement | null) {
+    setPhotoMenu(false)
+    input?.click()
+  }
+
+  function picked(e: React.ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(e.target.files ?? [])
+    e.target.value = ''
+    // saved on the phone at once; the question below opens from what was saved
+    if (files.length) void uploads.pick(files)
+  }
   const { settle } = uploads
 
   // Wake the backend up before the first upload needs it (a cold start costs seconds).
@@ -500,23 +521,13 @@ export default function Home({ session, onLogout, onUploadAvatar, onPickPreset }
         </section>
       ))}
 
-      <input
-        ref={fileRef}
-        type="file"
-        // A single type: Android Chrome opens the camera only when accept is not mixed.
-        accept="image/*"
-        // Android: straight to the camera (without capture it only offers the gallery).
-        // iPhone: its own menu, "take a photo" or "photo library", several at once.
-        capture={OPENS_CAMERA ? 'environment' : undefined}
-        multiple={!OPENS_CAMERA}
-        hidden
-        onChange={e => {
-          const files = Array.from(e.target.files ?? [])
-          e.target.value = ''
-          // saved on the phone at once; the question below opens from what was saved
-          if (files.length) void uploads.pick(files)
-        }}
-      />
+      {/* A single type: Android Chrome opens the camera only when accept is not mixed. */}
+      {/* Camera: straight to the camera on Android and iPhone alike, one shot. */}
+      <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={picked} />
+      {/* Gallery: Android opens its photo picker; iPhone its own menu (Photo Library first). Several at once. */}
+      <input ref={galleryRef} type="file" accept="image/*" multiple hidden onChange={picked} />
+      {/* catches the tap that closes the menu, so it does not also open an album underneath */}
+      {photoMenu && <div className="home-photo__scrim" aria-hidden="true" onClick={() => setPhotoMenu(false)} />}
       <div className="home-actions">
         <button className="home-mini" type="button" data-tour="text" aria-label="Scrivi un messaggio" onClick={() => setTextOpen(true)}>
           <PencilIcon />
@@ -524,24 +535,34 @@ export default function Home({ session, onLogout, onUploadAvatar, onPickPreset }
         <button className="home-mini" type="button" data-tour="voice" aria-label="Registra una nota vocale" onClick={() => setVoiceOpen(true)}>
           <MicIcon size={24} />
         </button>
-        <button
-          className="home-fab"
-          type="button"
-          data-tour="camera"
-          aria-label="Scatta o scegli una foto"
-          onClick={() => {
-            void callApi('ping').catch(() => {}) // warm the backend while the camera is open
-            fileRef.current?.click()
-          }}
-        >
-          <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true">
-            <path
-              d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.3l1.2-1.7A1.5 1.5 0 0 1 10.2 3.6h3.6a1.5 1.5 0 0 1 1.2.7L16.2 6h1.3A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z"
-              fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"
-            />
-            <circle cx="12" cy="12.5" r="3.4" fill="none" stroke="currentColor" strokeWidth="1.7" />
-          </svg>
-        </button>
+        <div className="home-photo">
+          {photoMenu && (
+            <div className="home-photo__menu" role="menu" aria-label="Aggiungi foto">
+              <button type="button" role="menuitem" className="home-photo__option" onClick={() => choosePhotos(cameraRef.current)}>
+                <CameraIcon />
+                Fotocamera
+              </button>
+              <button type="button" role="menuitem" className="home-photo__option" onClick={() => choosePhotos(galleryRef.current)}>
+                <PhotosIcon />
+                Galleria
+              </button>
+            </div>
+          )}
+          <button
+            className="home-fab"
+            type="button"
+            data-tour="camera"
+            aria-label="Aggiungi foto"
+            aria-haspopup="menu"
+            aria-expanded={photoMenu}
+            onClick={() => {
+              if (!photoMenu) void callApi('ping').catch(() => {}) // warm the backend while the guest picks
+              setPhotoMenu(open => !open)
+            }}
+          >
+            <PhotosIcon size={26} />
+          </button>
+        </div>
       </div>
     </div>
 

@@ -595,7 +595,63 @@
   outline-offset: 3px;
 }
 
+/* Fotocamera / Galleria: same card and motion as the Visibilità menu of the focused view */
+.home-photo {
+  position: relative;
+}
+
+.home-photo__scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 29; /* under .home-actions */
+}
+
+.home-photo__menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 12px);
+  min-width: 200px;
+  padding: 6px;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 18px 40px -14px rgb(0 0 0 / 0.35), 0 1px 3px rgb(0 0 0 / 0.08);
+  transform-origin: bottom right;
+  animation: home-photo-menu 140ms ease-out both;
+}
+
+.home-photo__option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.home-photo__option:active {
+  background: #f2f2f4;
+}
+
+.home-photo__option:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  outline-offset: -3px;
+}
+
+@keyframes home-photo-menu {
+  from { opacity: 0; transform: translateY(4px); }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .home-photo__menu,
   .home-user,
   .home-title,
   .home-title__cap,

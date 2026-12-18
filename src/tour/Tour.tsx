@@ -14,7 +14,7 @@ type Step = { title: string; text: string; target?: 'camera' | 'voice' | 'text';
 
 // Short and direct. The guide only explains: highlighted buttons cannot be pressed from here.
 const STEPS: Step[] = [
-  { target: 'camera', title: 'Scatta', text: 'Tocca qui per fare una foto: finisce subito nel tuo album.' },
+  { target: 'camera', title: 'Foto', text: 'Tocca qui per scattare una foto o sceglierle dalla galleria: finiscono subito nel tuo album.' },
   { target: 'voice', title: 'Nota vocale', text: 'Tocca qui per registrare un messaggio a voce per Kekko.' },
   { target: 'text', title: 'Messaggio', text: 'Tocca qui per scrivere una dedica o un ricordo.' },
   { demo: 'own', title: 'Il tuo album', text: 'Qui trovi tutto quello che carichi. È sempre il primo in alto.' },
