@@ -57,6 +57,16 @@
 }
 
 /* ---------- grid ---------- */
+.album-section {
+  max-width: 480px;
+  margin: 8px auto 0;
+  padding: 0 10px;
+}
+
+.album-section .section-divider {
+  margin-bottom: 14px;
+}
+
 .album-grid {
   max-width: 480px;
   margin: 0 auto;
