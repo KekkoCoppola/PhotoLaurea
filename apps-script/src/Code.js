@@ -88,7 +88,7 @@ var ACTIONS_ = {
     if (folder) {
       data.items = albumItems(driveList_(
         "'" + folder.id + "' in parents and mimeType != 'application/vnd.google-apps.folder' and trashed = false",
-        'files(id,createdTime,mimeType,appProperties,description,imageMediaMetadata(width,height,rotation),videoMediaMetadata(width,height))'
+        'files(id,createdTime,mimeType,appProperties,description,imageMediaMetadata(width,height,rotation,time),videoMediaMetadata(width,height))'
       ), own);
     }
     try {
@@ -176,7 +176,7 @@ function openResumable_(req, folderId, size) {
       },
       payload: JSON.stringify(Object.assign(
         { parents: [folderId] },
-        uploadMeta(req.kind, String(req.fileName), new Date(), { text: req.text, durationMs: req.durationMs, visibility: req.visibility })
+        uploadMeta(req.kind, String(req.fileName), new Date(), { text: req.text, durationMs: req.durationMs, visibility: req.visibility, takenDay: req.takenDay })
       )),
     }
   );
@@ -199,7 +199,7 @@ function buildFeed_(expect) {
       .join(' or ');
     files = files.concat(driveList_(
       '(' + parentsQ + ") and mimeType != 'application/vnd.google-apps.folder' and trashed = false",
-      'files(id,parents,createdTime,mimeType,appProperties,description,imageMediaMetadata(width,height,rotation),videoMediaMetadata(width,height))'
+      'files(id,parents,createdTime,mimeType,appProperties,description,imageMediaMetadata(width,height,rotation,time),videoMediaMetadata(width,height))'
     ));
   }
   var json = JSON.stringify({ users: summarizeUsers(folders, files, FEED_RECENT_, true) });
