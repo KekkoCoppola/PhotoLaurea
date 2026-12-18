@@ -33,6 +33,13 @@ describe('UploadQueue', () => {
     expect(q.snapshot().drafts).toHaveLength(1)
   })
 
+  test('la bozza tiene il giorno di scatto letto dal file originale', async () => {
+    const { q } = setup()
+    const file = new File([new Uint8Array(10)], 'w.jpg', { type: 'image/jpeg', lastModified: new Date('2026-12-17T10:00:00Z').getTime() })
+    const rec = await q.addDraft('ABC', 'Mario', file)
+    expect(rec.extra).toEqual({ takenDay: '2026-12-17' })
+  })
+
   test('pubblicata: compressa, sessione aperta, inviata, tolta dallo store', async () => {
     const { q, deps, store } = setup()
     const rec = await q.addDraft('ABC', 'Mario', photo())

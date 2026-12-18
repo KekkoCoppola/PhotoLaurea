@@ -452,6 +452,27 @@
   color: var(--ink-muted);
 }
 
+/* ---------- Festa / Proclamazione sections ---------- */
+.home-section + .home-section {
+  margin-top: 56px;
+}
+
+/* nobody posted yet today: half a page, so Proclamazione still peeks in below */
+.home-section__empty {
+  min-height: 42dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: var(--ink-muted);
+  font-size: 17px;
+}
+
+.home-section__empty p {
+  margin: 0 0 6px;
+}
+
 /* ---------- empty / loading ---------- */
 .home-empty {
   min-height: 60dvh;

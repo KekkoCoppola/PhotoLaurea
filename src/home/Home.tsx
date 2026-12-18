@@ -11,6 +11,9 @@ import { MicIcon, PencilIcon } from './icons'
 import PublishDialog from './PublishDialog'
 import { hasThumbnail, kindOf, type GalleryItem } from './items'
 import { eventSubtitle } from './eventSubtitle'
+import { EVENT_LABEL, eventOfDay, romeDay, sectionsOn } from './events'
+import { sectionUsers } from './sections'
+import SectionDivider from './SectionDivider'
 import { timeAgo } from './relativeTime'
 import { formatDuration } from './voice'
 import TextSheet from './TextSheet'
@@ -393,6 +396,25 @@ export default function Home({ session, onLogout, onUploadAvatar, onPickPreset }
   const sendingNow = uploads.pending.find(p => p.sending) ?? uploads.pending[0] ?? null
   const overlayItem = sendingNow ?? uploads.landed[0] ?? null
   const subtitle = eventSubtitle(now)
+  // From the festa day: Festa on top, then Proclamazione (see sections.ts).
+  const sectioned = sectionsOn(now)
+  const today = romeDay(now)
+  const ownEvent = localCards.some(c => eventOfDay(typeof c.extra.takenDay === 'string' ? c.extra.takenDay : today) === 'festa')
+    ? 'festa' as const
+    : null
+  const isOwn = (user: FeedUser) => sameName(user.name, session.name)
+  // shown: the stack as drawn (a section's items only); the album opens from the whole feed entry
+  const stack = (shown: FeedUser) => (
+    <UserStack
+      user={shown}
+      now={now}
+      own={isOwn(shown)}
+      local={isOwn(shown) ? localCards : undefined}
+      avatarUrl={isOwn(shown) ? localAvatarUrl : undefined}
+      onOpen={() => openAlbum(users.find(u => u.name === shown.name) ?? shown)}
+      key={shown.name}
+    />
+  )
 
   return (
     <>
@@ -455,26 +477,28 @@ export default function Home({ session, onLogout, onUploadAvatar, onPickPreset }
         </div>
       )}
 
-      {feed.status === 'ready' && users.length === 0 && (
+      {feed.status === 'ready' && users.length === 0 && !sectioned && (
         <div className="home-empty">
           <p className="home-empty__title">Ancora nessuna foto</p>
           <p>Tocca la fotocamera e carica la prima!</p>
         </div>
       )}
 
-      <div className="home-list">
-        {users.map(user => (
-          <UserStack
-            user={user}
-            now={now}
-            own={sameName(user.name, session.name)}
-            local={sameName(user.name, session.name) ? localCards : undefined}
-            avatarUrl={sameName(user.name, session.name) ? localAvatarUrl : undefined}
-            onOpen={() => openAlbum(user)}
-            key={user.name}
-          />
-        ))}
-      </div>
+      {!sectioned ? (
+        <div className="home-list">{users.map(user => stack(user))}</div>
+      ) : (feed.status === 'ready' || users.length > 0) && sectionUsers(users, isOwn, ownEvent).map(section => (
+        <section className="home-section" aria-label={EVENT_LABEL[section.event]} key={section.event}>
+          <SectionDivider label={EVENT_LABEL[section.event]} />
+          {section.users.length > 0 ? (
+            <div className="home-list">{section.users.map(user => stack(user))}</div>
+          ) : (
+            <div className="home-section__empty">
+              <p className="home-empty__title">Ancora nessun post per la festa</p>
+              <p>Tocca la fotocamera e carica il primo!</p>
+            </div>
+          )}
+        </section>
+      ))}
 
       <input
         ref={fileRef}

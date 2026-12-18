@@ -6,6 +6,7 @@
 
 import { ApiError } from '../api/client'
 import type { Photo } from './compress'
+import { takenDayOf } from './takenDay'
 import { detach, type StoredKind, type StoredUpload, type UploadStore } from './store'
 import { UploadError, type UploadOptions } from './resumable'
 
@@ -122,9 +123,11 @@ export class UploadQueue {
 
   // Saved before anything else happens (before the "who can see it?" question even opens).
   async addDraft(code: string, name: string, file: File): Promise<StoredUpload> {
+    // read from the original: compression drops the EXIF, and the stored copy loses lastModified
+    const takenDay = await takenDayOf(file).catch(() => null)
     const rec: StoredUpload = {
       id: newId(), code, name, kind: 'media', fileName: file.name || 'foto.jpg',
-      blob: await detach(file), extra: {}, published: false, compressed: false, createdAt: Date.now(),
+      blob: await detach(file), extra: takenDay ? { takenDay } : {}, published: false, compressed: false, createdAt: Date.now(),
     }
     await this.deps.store.put(rec)
     this.recs.set(rec.id, rec)
