@@ -121,6 +121,8 @@ function LocalCardContent({ card }: { card: LocalCard }) {
 const LOCAL_CLASS: Record<StoredKind, string> = { media: 'photo', text: 'text', voice: 'voice' }
 
 // Same rule as the backend: names match ignoring case and repeated spaces.
+const PHOTO_MENU_OUT_MS = 160 // .home-photo__menu.is-closing in Home.css
+
 const sameName = (a: string, b: string) =>
   a.trim().replace(/\s+/g, ' ').toLocaleLowerCase('it') === b.trim().replace(/\s+/g, ' ').toLocaleLowerCase('it')
 
@@ -251,18 +253,40 @@ export default function Home({ session, onLogout, onUploadAvatar, onPickPreset }
   })
   const cameraRef = useRef<HTMLInputElement>(null)
   const galleryRef = useRef<HTMLInputElement>(null)
-  const [photoMenu, setPhotoMenu] = useState(false)
+  // closed → open → closing (fades out, PHOTO_MENU_OUT_MS) → closed
+  const [photoMenu, setPhotoMenu] = useState<'closed' | 'open' | 'closing'>('closed')
+  const menuOpen = photoMenu === 'open'
+  const photoRef = useRef<HTMLDivElement>(null)
+  const closePhotoMenu = () => setPhotoMenu(m => (m === 'open' ? 'closing' : m))
 
-  // The photo menu closes on Esc; a tap anywhere else lands on its scrim (below).
+  // Esc, scrolling or swiping anywhere close the menu; a tap anywhere else lands on its scrim (below).
+  // A finger that wobbles on the menu itself while tapping an option does not count.
   useEffect(() => {
-    if (!photoMenu) return
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setPhotoMenu(false) }
+    if (!menuOpen) return
+    const close = () => setPhotoMenu(m => (m === 'open' ? 'closing' : m))
+    const onMove = (e: Event) => { if (!photoRef.current?.contains(e.target as Node)) close() }
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('scroll', close, { passive: true })
+    window.addEventListener('touchmove', onMove, { passive: true })
+    window.addEventListener('wheel', onMove, { passive: true })
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('scroll', close)
+      window.removeEventListener('touchmove', onMove)
+      window.removeEventListener('wheel', onMove)
+    }
+  }, [menuOpen])
+
+  // the fade-out plays, then the menu leaves the page
+  useEffect(() => {
+    if (photoMenu !== 'closing') return
+    const timer = window.setTimeout(() => setPhotoMenu('closed'), PHOTO_MENU_OUT_MS)
+    return () => window.clearTimeout(timer)
   }, [photoMenu])
 
   function choosePhotos(input: HTMLInputElement | null) {
-    setPhotoMenu(false)
+    closePhotoMenu()
     input?.click()
   }
 
@@ -527,7 +551,7 @@ export default function Home({ session, onLogout, onUploadAvatar, onPickPreset }
       {/* Gallery: Android opens its photo picker; iPhone its own menu (Photo Library first). Several at once. */}
       <input ref={galleryRef} type="file" accept="image/*" multiple hidden onChange={picked} />
       {/* catches the tap that closes the menu, so it does not also open an album underneath */}
-      {photoMenu && <div className="home-photo__scrim" aria-hidden="true" onClick={() => setPhotoMenu(false)} />}
+      {menuOpen && <div className="home-photo__scrim" aria-hidden="true" onClick={closePhotoMenu} />}
       <div className="home-actions">
         <button className="home-mini" type="button" data-tour="text" aria-label="Scrivi un messaggio" onClick={() => setTextOpen(true)}>
           <PencilIcon />
@@ -535,9 +559,9 @@ export default function Home({ session, onLogout, onUploadAvatar, onPickPreset }
         <button className="home-mini" type="button" data-tour="voice" aria-label="Registra una nota vocale" onClick={() => setVoiceOpen(true)}>
           <MicIcon size={24} />
         </button>
-        <div className="home-photo">
-          {photoMenu && (
-            <div className="home-photo__menu" role="menu" aria-label="Aggiungi foto">
+        <div className="home-photo" ref={photoRef}>
+          {photoMenu !== 'closed' && (
+            <div className={`home-photo__menu${menuOpen ? '' : ' is-closing'}`} role="menu" aria-label="Aggiungi foto">
               <button type="button" role="menuitem" className="home-photo__option" onClick={() => choosePhotos(cameraRef.current)}>
                 <CameraIcon />
                 Fotocamera
@@ -554,10 +578,11 @@ export default function Home({ session, onLogout, onUploadAvatar, onPickPreset }
             data-tour="camera"
             aria-label="Aggiungi foto"
             aria-haspopup="menu"
-            aria-expanded={photoMenu}
+            aria-expanded={menuOpen}
             onClick={() => {
-              if (!photoMenu) void callApi('ping').catch(() => {}) // warm the backend while the guest picks
-              setPhotoMenu(open => !open)
+              if (menuOpen) return closePhotoMenu()
+              void callApi('ping').catch(() => {}) // warm the backend while the guest picks
+              setPhotoMenu('open')
             }}
           >
             <PhotosIcon size={26} />
