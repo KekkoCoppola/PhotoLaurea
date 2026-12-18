@@ -280,3 +280,43 @@ function findGuestFolder(folders, name) {
   if (!key) return null;
   return folders.filter(function (f) { return nameKey(f.name) === key; })[0] || null;
 }
+
+// Reactions on one item: { b: [names who toasted], i: [{ n, x, y }] marks }.
+// One brindisi and one impronta per person (names compared case-insensitively).
+// Returns the new value, or null when nothing is left (the property can be deleted).
+var REACTION_TYPES_ = ['brindisi', '-brindisi', 'impronta', '-impronta'];
+
+function applyReaction(raw, name, tipo, x, y) {
+  var who = normalizeName(name);
+  var key = nameKey(name);
+  if (!key || REACTION_TYPES_.indexOf(tipo) < 0) throw new Error('BAD_REQUEST');
+  var r = { b: ((raw && raw.b) || []).slice(), i: ((raw && raw.i) || []).slice() };
+  var notMe = function (n) { return nameKey(n) !== key; };
+  if (tipo === 'brindisi' || tipo === '-brindisi') {
+    var had = r.b.some(function (n) { return !notMe(n); });
+    r.b = r.b.filter(notMe);
+    if (tipo === 'brindisi') r.b.push(had ? raw.b.filter(function (n) { return !notMe(n); })[0] : who);
+  } else {
+    var prev = r.i.filter(function (m) { return !notMe(m.n); })[0];
+    r.i = r.i.filter(function (m) { return notMe(m.n); });
+    if (tipo === 'impronta') {
+      if (prev) who = prev.n;
+      if (typeof x !== 'number' || typeof y !== 'number' || !(x >= 0 && x <= 1 && y >= 0 && y <= 1)) throw new Error('BAD_REQUEST');
+      r.i.push({ n: who, x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 });
+    }
+  }
+  return r.b.length || r.i.length ? r : null;
+}
+
+// Script Properties → { fileId: reactions } (keys "r:<fileId>"; broken or empty values skipped).
+function reactionsFrom(props) {
+  var out = {};
+  Object.keys(props || {}).forEach(function (k) {
+    if (k.indexOf('r:') !== 0) return;
+    try {
+      var v = JSON.parse(props[k]);
+      if (v && ((v.b && v.b.length) || (v.i && v.i.length))) out[k.slice(2)] = v;
+    } catch (e) { /* ignore */ }
+  });
+  return out;
+}
