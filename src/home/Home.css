@@ -615,8 +615,14 @@
   border-radius: 16px;
   background: #fff;
   box-shadow: 0 18px 40px -14px rgb(0 0 0 / 0.35), 0 1px 3px rgb(0 0 0 / 0.08);
-  transform-origin: bottom right;
-  animation: home-photo-menu 140ms ease-out both;
+  /* grows out of the button: its centre is 33px in from the right, 12 + 33px below the menu */
+  transform-origin: calc(100% - 33px) calc(100% + 45px);
+  animation: home-photo-menu-in 300ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.home-photo__menu.is-closing {
+  pointer-events: none;
+  animation: home-photo-menu-out 160ms cubic-bezier(0.4, 0, 1, 1) both; /* PHOTO_MENU_OUT_MS */
 }
 
 .home-photo__option {
@@ -637,6 +643,13 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+.home-photo__option {
+  animation: home-photo-option-in 300ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+.home-photo__option:nth-child(1) { animation-delay: 50ms; }
+.home-photo__option:nth-child(2) { animation-delay: 100ms; }
+
 .home-photo__option:active {
   background: #f2f2f4;
 }
@@ -646,12 +659,22 @@
   outline-offset: -3px;
 }
 
-@keyframes home-photo-menu {
-  from { opacity: 0; transform: translateY(4px); }
+@keyframes home-photo-menu-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.6); }
+}
+
+@keyframes home-photo-menu-out {
+  to { opacity: 0; transform: translateY(6px) scale(0.9); }
+}
+
+@keyframes home-photo-option-in {
+  from { opacity: 0; transform: translateY(6px); }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .home-photo__menu,
+  .home-photo__menu.is-closing,
+  .home-photo__option,
   .home-user,
   .home-title,
   .home-title__cap,
