@@ -18,6 +18,8 @@ import { timeAgo } from './relativeTime'
 import { formatDuration } from './voice'
 import TextSheet from './TextSheet'
 import VoiceSheet from './VoiceSheet'
+import { reactions } from './reactions'
+import { ToastBadge } from './ReactionUi'
 import { useFeed, type FeedUser } from './useFeed'
 import { useUploads, visibilityExtra } from './useUploads'
 import type { StoredKind } from '../upload/store'
@@ -160,6 +162,7 @@ function UserStack({ user, now, own, local = [], avatarUrl, onOpen }: {
         ) : (
           <span className={`home-card home-card--${kindOf(entry.item)}`} style={place(i)} key={entry.item.id}>
             <CardContent item={entry.item} />
+            <ToastBadge id={entry.item.id} />
           </span>
         ))}
         {extra > 0 && (
@@ -228,6 +231,7 @@ type Props = {
 type ProfilePage = 'view' | 'edit'
 
 export default function Home({ session, onLogout, onUploadAvatar, onPickPreset }: Props) {
+  reactions.setSession(session.code, session.name, session)
   const feed = useFeed(session.code, session.name)
 
   // If this guest's folder has been deleted on Drive, log out (on open and when coming back).

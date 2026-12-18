@@ -6,7 +6,7 @@ import { expect, test } from 'vitest'
 
 const ctx = {}
 runInNewContext(readFileSync(new URL('../src/lib.js', import.meta.url), 'utf8'), ctx)
-const { normalizeName, normalizeText, nameKey, buildDriveFileName, buildAvatarFileName, uploadMeta, isValidCode, summarizeUsers, albumItems, pickAvatar, isServableVoice, isPrivate, isTextFile, canManage, avatarPresetOf, findGuestFolder, missingIds, splitString, itemDay } = ctx
+const { normalizeName, normalizeText, nameKey, buildDriveFileName, buildAvatarFileName, uploadMeta, isValidCode, summarizeUsers, albumItems, pickAvatar, isServableVoice, isPrivate, isTextFile, canManage, avatarPresetOf, findGuestFolder, missingIds, splitString, itemDay, applyReaction, reactionsFrom } = ctx
 
 test('normalizeName pulisce', () => {
   expect(normalizeName('  Paolo   Rossi ')).toBe('Paolo Rossi')
@@ -348,4 +348,35 @@ test('uploadMeta salva il giorno di scatto solo se valido e non futuro', () => {
   expect(uploadMeta('media', 'a.jpg', date, { takenDay: 'nope' }).appProperties).toBeUndefined()
   expect(uploadMeta('media', 'a.jpg', date, { takenDay: '2026-12-17', visibility: 'private' }).appProperties)
     .toEqual({ takenDay: '2026-12-17', visibility: 'private' })
+})
+
+const plain = v => JSON.parse(JSON.stringify(v))
+
+test('applyReaction: brindisi uno per persona, toglibile', () => {
+  let r = applyReaction(null, 'Giulia', 'brindisi')
+  r = applyReaction(r, ' giulia ', 'brindisi')
+  r = applyReaction(r, 'Paolo', 'brindisi')
+  expect(plain(r)).toEqual({ b: ['Giulia', 'Paolo'], i: [] })
+  expect(plain(applyReaction(r, 'GIULIA', '-brindisi'))).toEqual({ b: ['Paolo'], i: [] })
+  expect(applyReaction(applyReaction(null, 'A', 'brindisi'), 'a', '-brindisi')).toBeNull()
+})
+
+test('applyReaction: impronta una per persona, si sposta, posizione arrotondata e nei limiti', () => {
+  let r = applyReaction(null, 'Giulia', 'impronta', 0.12345, 0.5)
+  r = applyReaction(r, 'giulia', 'impronta', 0.9, 0.1)
+  expect(plain(r)).toEqual({ b: [], i: [{ n: 'Giulia', x: 0.9, y: 0.1 }] })
+  expect(plain(applyReaction(null, 'A', 'impronta', 0.12345, 0.98765))).toEqual({ b: [], i: [{ n: 'A', x: 0.123, y: 0.988 }] })
+  expect(applyReaction(r, 'giulia', '-impronta')).toBeNull()
+})
+
+test('applyReaction: input non valido → eccezione', () => {
+  expect(() => applyReaction(null, 'A', 'like')).toThrow()
+  expect(() => applyReaction(null, '  ', 'brindisi')).toThrow()
+  expect(() => applyReaction(null, 'A', 'impronta', 1.5, 0.2)).toThrow()
+  expect(() => applyReaction(null, 'A', 'impronta', 'x', 0.2)).toThrow()
+})
+
+test('reactionsFrom: solo le chiavi r:, JSON rotto ignorato', () => {
+  const map = reactionsFrom({ EVENT_CODE: 'X', 'r:abc': '{"b":["A"],"i":[]}', 'r:bad': '{', 'r:empty': '{"b":[],"i":[]}' })
+  expect(plain(map)).toEqual({ abc: { b: ['A'], i: [] } })
 })

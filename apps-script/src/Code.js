@@ -64,11 +64,15 @@ var ACTIONS_ = {
       feed = buildFeed_(req.fresh ? req.expect : null);
       if (!feed.pending) writeFeedCache_(feed);
     }
-    if (req.since && req.since === feed.version) {
-      return feed.pending ? { unchanged: true, version: feed.version, pending: true } : { unchanged: true, version: feed.version };
+    // Reactions change far more often than files: read live (cheap) and fold into the version.
+    var reactions = reactionsFrom(PropertiesService.getScriptProperties().getProperties());
+    var version = feed.version + '.' + feedVersion_(JSON.stringify(reactions)).slice(0, 8);
+    if (req.since && req.since === version) {
+      return feed.pending ? { unchanged: true, version: version, pending: true } : { unchanged: true, version: version };
     }
     var data = JSON.parse(feed.json);
-    data.version = feed.version;
+    data.version = version;
+    data.reactions = reactions;
     if (feed.pending) data.pending = true;
     return data;
   },
@@ -81,8 +85,12 @@ var ACTIONS_ = {
     var own = nameKey(req.viewer) === key;
     var cache = CacheService.getScriptCache();
     var cacheKey = albumCacheKey_(key, own);
+    var withReactions = function (d) {
+      d.reactions = reactionsFrom(PropertiesService.getScriptProperties().getProperties());
+      return d;
+    };
     var hit = cache.get(cacheKey);
-    if (hit) return JSON.parse(hit);
+    if (hit) return withReactions(JSON.parse(hit));
     var folder = findGuestFolder(guestFolders_(), req.name);
     var data = { name: folder ? folder.name : normalizeName(req.name), items: [] };
     if (folder) {
@@ -96,7 +104,37 @@ var ACTIONS_ = {
     } catch (err) {
       // over the 100 KB cache limit: serve uncached
     }
-    return data;
+    return withReactions(data);
+  },
+  // Brindisi / Impronta on a guest's item. req.tipo: brindisi | -brindisi | impronta | -impronta;
+  // impronta also has req.x, req.y (0-1 on the photo). Others' private items are off limits.
+  react: function (req) {
+    var id = String(req.id || '');
+    if (!nameKey(req.name) || !/^[\w-]{10,}$/.test(id)) throw apiError_('BAD_REQUEST');
+    var file = driveGet_(id, 'parents,appProperties,trashed');
+    if (!file || file.trashed) throw apiError_('NOT_FOUND');
+    var folder = guestFolders_().filter(function (f) { return (file.parents || []).indexOf(f.id) >= 0; })[0];
+    if (!folder) throw apiError_('FORBIDDEN');
+    if (isPrivate(file) && nameKey(folder.name) !== nameKey(req.name)) throw apiError_('FORBIDDEN');
+    var lock = LockService.getScriptLock();
+    lock.waitLock(10000);
+    try {
+      var props = PropertiesService.getScriptProperties();
+      var key = 'r:' + id;
+      var current = null;
+      try { current = JSON.parse(props.getProperty(key) || 'null'); } catch (e) { current = null; }
+      var next;
+      try {
+        next = applyReaction(current, req.name, req.tipo, req.x, req.y);
+      } catch (e) {
+        throw apiError_('BAD_REQUEST');
+      }
+      if (next) props.setProperty(key, JSON.stringify(next));
+      else props.deleteProperty(key);
+      return { id: id, reactions: next || { b: [], i: [] } };
+    } finally {
+      lock.releaseLock();
+    }
   },
   // Owner only: "all" (default) or "private" (= Solo io e Kekko: hidden from home and others).
   setVisibility: function (req) {

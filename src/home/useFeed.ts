@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { callApi } from '../api/client'
 import type { GalleryItem } from './items'
+import { reactions, type ReactionMap } from './reactions'
 
 export type FeedItem = GalleryItem
 export type FeedUser = {
@@ -15,7 +16,7 @@ export type FeedUser = {
 
 type FeedState = { users: FeedUser[]; status: 'loading' | 'ready' | 'error'; fetchedAt: number }
 
-type FeedAnswer = { users?: FeedUser[]; version?: string; unchanged?: boolean; pending?: boolean }
+type FeedAnswer = { users?: FeedUser[]; version?: string; unchanged?: boolean; pending?: boolean; reactions?: ReactionMap }
 
 const POLL_MS = 10_000
 const PENDING_RETRY_MS = 3000 // Drive does not list a just-uploaded file yet: ask again soon
@@ -50,6 +51,7 @@ export function useFeed(code: string, name: string) {
         freshAfter.current = false
         try {
           const ids = [...expect.current]
+          const askedAt = Date.now()
           const data = await callApi<FeedAnswer>(
             'feed',
             wantFresh ? { code, name, fresh: true, expect: ids } : { code, since: version.current },
@@ -57,6 +59,8 @@ export function useFeed(code: string, name: string) {
           if (!data.unchanged && data.users) {
             const users = data.users
             version.current = data.version ?? ''
+            reactions.setPeople(users)
+            reactions.applyServer(data.reactions, askedAt)
             setState({ users, status: 'ready', fetchedAt: Date.now() })
           }
           retry = Boolean(data.pending) && ids.length > 0 && ++pendingTries.current < PENDING_TRIES

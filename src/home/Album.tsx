@@ -6,6 +6,7 @@ import { EVENT_LABEL, sectionsOn, splitByEvent, type EventId } from './events'
 import { kindOf } from './items'
 import { splitColumns } from './masonry'
 import PhotoFocus from './PhotoFocus'
+import { ToastBadge } from './ReactionUi'
 import SectionDivider from './SectionDivider'
 import { IS_IOS } from './platform'
 import { useAlbum, type AlbumItem } from './useAlbum'
@@ -55,6 +56,7 @@ function Tile({ item, hidden, onOpen }: { item: AlbumItem; hidden: boolean; onOp
           <span>{formatDuration(item.durationMs ?? 0)}</span>
         </span>
       )}
+      <ToastBadge id={item.id} />
       {item.visibility === 'private' && (
         <span className="album-tile__private" title="Solo io e Kekko">
           <EyeOffIcon size={15} />

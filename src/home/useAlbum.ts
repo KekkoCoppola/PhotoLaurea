@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { callApi } from '../api/client'
 import type { GalleryItem } from './items'
+import { reactions, type ReactionMap } from './reactions'
 
 export type AlbumItem = GalleryItem
 
@@ -18,7 +19,9 @@ export function useAlbum(code: string, name: string, viewer: string, own = false
 
   const load = useCallback(async () => {
     try {
-      const data = await callApi<{ items: AlbumItem[] }>('album', { code, name, viewer })
+      const askedAt = Date.now()
+      const data = await callApi<{ items: AlbumItem[]; reactions?: ReactionMap }>('album', { code, name, viewer })
+      reactions.applyServer(data.reactions, askedAt)
       setState({ items: data.items, status: 'ready' })
     } catch {
       // with the seed on screen a failed refresh changes nothing
