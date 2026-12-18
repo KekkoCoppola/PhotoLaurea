@@ -9,6 +9,7 @@ export type GalleryItem = {
   text?: string // kind 'text'
   durationMs?: number // kind 'voice'
   visibility?: 'private' // "Solo io e Kekko": only sent to the owner
+  day?: string // YYYY-MM-DD it was taken (never after its upload day): which party it belongs to
 }
 
 export const kindOf = (item: GalleryItem): ItemKind =>

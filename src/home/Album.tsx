@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { callApi } from '../api/client'
 import { thumbnailUrl } from '../drive/urls'
 import { EyeOffIcon, MicIcon } from './icons'
+import { EVENT_LABEL, sectionsOn, splitByEvent, type EventId } from './events'
 import { kindOf } from './items'
 import { splitColumns } from './masonry'
 import PhotoFocus from './PhotoFocus'
+import SectionDivider from './SectionDivider'
 import { IS_IOS } from './platform'
 import { useAlbum, type AlbumItem } from './useAlbum'
 import { formatDuration } from './voice'
@@ -68,7 +70,11 @@ type Focus = { item: AlbumItem; from: DOMRect; closing: boolean; instant?: boole
 export default function Album({ code, name, viewer, own, count, seed, onChanged, onClose }: Props) {
   const album = useAlbum(code, name, viewer, own, seed)
   const shownCount = album.status === 'ready' ? album.items.length : count
-  const columns = splitColumns(album.items, 2)
+  // From the festa day: Festa first, then Proclamazione, each with its own two columns.
+  const [sectioned] = useState(() => sectionsOn(new Date())) // decided when the album opens
+  const groups: { event: EventId | null; items: AlbumItem[] }[] = sectioned
+    ? splitByEvent(album.items)
+    : [{ event: null, items: album.items }]
   const [focus, setFocus] = useState<Focus | null>(null)
   // true while a close we asked for (X, tap outside, Esc) travels through history.back()
   const selfBack = useRef(false)
@@ -181,17 +187,24 @@ export default function Album({ code, name, viewer, own, count, seed, onChanged,
         <div className="album-message"><p>Nessuna foto in questo album.</p></div>
       )}
 
-      {album.status === 'ready' && album.items.length > 0 && (
-        <div className="album-grid">
-          {columns.map((col, c) => (
-            <div className="album-col" key={c}>
-              {col.map(item => (
-                <Tile item={item} hidden={focus?.item.id === item.id} onOpen={rect => openPhoto(item, rect)} key={item.id} />
-              ))}
+      {album.status === 'ready' && album.items.length > 0 && groups.map(group => (
+        <Fragment key={group.event ?? 'all'}>
+          {group.event && (
+            <div className="album-section">
+              <SectionDivider label={EVENT_LABEL[group.event]} />
             </div>
-          ))}
-        </div>
-      )}
+          )}
+          <div className="album-grid">
+            {splitColumns(group.items, 2).map((col, c) => (
+              <div className="album-col" key={c}>
+                {col.map(item => (
+                  <Tile item={item} hidden={focus?.item.id === item.id} onOpen={rect => openPhoto(item, rect)} key={item.id} />
+                ))}
+              </div>
+            ))}
+          </div>
+        </Fragment>
+      ))}
 
       {focus && (
         <PhotoFocus

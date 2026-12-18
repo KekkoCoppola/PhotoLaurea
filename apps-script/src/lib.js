@@ -28,6 +28,36 @@ function romeStamp(date) {
   return parts.year + parts.month + parts.day + '-' + parts.hour + parts.minute + parts.second;
 }
 
+// YYYY-MM-DD: the calendar day in Rome.
+function romeDay(date) {
+  var s = romeStamp(date);
+  return s.slice(0, 4) + '-' + s.slice(4, 6) + '-' + s.slice(6, 8);
+}
+
+// 'YYYY-MM-DD' if it is a real calendar day, else null.
+function validDay(raw) {
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(raw == null ? '' : raw));
+  if (!m) return null;
+  var d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3] ? m[0] : null;
+}
+
+// Drive's EXIF time ('2026:12:17 11:30:00', camera local time) as a day.
+function exifTimeDay(raw) {
+  var m = /^(\d{4}):(\d{2}):(\d{2})/.exec(String(raw == null ? '' : raw));
+  return m ? validDay(m[1] + '-' + m[2] + '-' + m[3]) : null;
+}
+
+// The day an item belongs to (which party): when it was taken, never after the upload day.
+// Taken = the day the phone read from the photo before compressing it (appProperties.takenDay),
+// else the EXIF time Drive read; else the upload day (Rome).
+function itemDay(file) {
+  var upload = romeDay(new Date(file.createdTime));
+  var taken = validDay((file.appProperties || {}).takenDay) ||
+    exifTimeDay((file.imageMediaMetadata || {}).time);
+  return taken && taken < upload ? taken : upload;
+}
+
 function buildDriveFileName(original, date) {
   return romeStamp(date) + '_' + original;
 }
@@ -65,6 +95,9 @@ function uploadMeta(kind, original, date, extra) {
     };
   } else {
     meta = { name: buildDriveFileName(original, date) };
+    // capture day read on the phone before compression stripped the EXIF
+    var taken = validDay(extra.takenDay);
+    if (taken && taken <= romeDay(date)) meta.appProperties = { takenDay: taken };
   }
   // "Solo io e Kekko" chosen before publishing: hidden from the very first moment.
   if (extra.visibility === 'private') {
@@ -114,7 +147,7 @@ function textRatio(text) {
 // ratio = height / width as displayed (quarter-turn EXIF rotation swaps the sides).
 function toItem(f) {
   var kind = itemKind(f);
-  var item = { id: f.id, mimeType: f.mimeType, kind: kind };
+  var item = { id: f.id, mimeType: f.mimeType, kind: kind, day: itemDay(f) };
   if (isPrivate(f)) item.visibility = 'private';
   if (kind === 'text') {
     item.ratio = textRatio(f.description);

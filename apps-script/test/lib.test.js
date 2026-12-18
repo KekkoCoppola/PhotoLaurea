@@ -6,7 +6,7 @@ import { expect, test } from 'vitest'
 
 const ctx = {}
 runInNewContext(readFileSync(new URL('../src/lib.js', import.meta.url), 'utf8'), ctx)
-const { normalizeName, normalizeText, nameKey, buildDriveFileName, buildAvatarFileName, uploadMeta, isValidCode, summarizeUsers, albumItems, pickAvatar, isServableVoice, isPrivate, isTextFile, canManage, avatarPresetOf, findGuestFolder, missingIds, splitString } = ctx
+const { normalizeName, normalizeText, nameKey, buildDriveFileName, buildAvatarFileName, uploadMeta, isValidCode, summarizeUsers, albumItems, pickAvatar, isServableVoice, isPrivate, isTextFile, canManage, avatarPresetOf, findGuestFolder, missingIds, splitString, itemDay } = ctx
 
 test('normalizeName pulisce', () => {
   expect(normalizeName('  Paolo   Rossi ')).toBe('Paolo Rossi')
@@ -144,10 +144,10 @@ test('albumItems: niente avatar, più recenti prima, proporzioni dalle dimension
     { id: 'nometa', createdTime: '2026-11-20T09:00:00Z', mimeType: 'image/heic' },
   ]
   expect(JSON.parse(JSON.stringify(albumItems(files)))).toEqual([
-    { id: 'vid', mimeType: 'video/mp4', kind: 'video', ratio: 1.7778 },
-    { id: 'rot', mimeType: 'image/jpeg', kind: 'photo', ratio: 1.3333 },
-    { id: 'old', mimeType: 'image/jpeg', kind: 'photo', ratio: 0.75 },
-    { id: 'nometa', mimeType: 'image/heic', kind: 'photo', ratio: 1.25 },
+    { id: 'vid', mimeType: 'video/mp4', kind: 'video', day: '2026-11-20', ratio: 1.7778 },
+    { id: 'rot', mimeType: 'image/jpeg', kind: 'photo', day: '2026-11-20', ratio: 1.3333 },
+    { id: 'old', mimeType: 'image/jpeg', kind: 'photo', day: '2026-11-20', ratio: 0.75 },
+    { id: 'nometa', mimeType: 'image/heic', kind: 'photo', day: '2026-11-20', ratio: 1.25 },
   ])
 })
 
@@ -185,9 +185,9 @@ test('albumItems: testi e note vocali', () => {
     { id: 'v1', createdTime: '2026-11-20T10:00:00Z', mimeType: 'audio/mp4', appProperties: { photolaurea: 'voice', durationMs: '42318' } },
   ]
   expect(JSON.parse(JSON.stringify(albumItems(files)))).toEqual([
-    { id: 't1', mimeType: 'text/plain', kind: 'text', ratio: 0.8, text: 'Ciao!' },
-    { id: 't2', mimeType: 'text/plain', kind: 'text', ratio: 1.35, text: 'x'.repeat(300) },
-    { id: 'v1', mimeType: 'audio/mp4', kind: 'voice', ratio: 1, durationMs: 42318 },
+    { id: 't1', mimeType: 'text/plain', kind: 'text', day: '2026-11-20', ratio: 0.8, text: 'Ciao!' },
+    { id: 't2', mimeType: 'text/plain', kind: 'text', day: '2026-11-20', ratio: 1.35, text: 'x'.repeat(300) },
+    { id: 'v1', mimeType: 'audio/mp4', kind: 'voice', day: '2026-11-20', ratio: 1, durationMs: 42318 },
   ])
 })
 
@@ -309,4 +309,43 @@ test('normalizeText e isTextFile per modifica note', () => {
   expect(isTextFile({ appProperties: { photolaurea: 'voice' } })).toBe(false)
   expect(isTextFile({ appProperties: {} })).toBe(false)
   expect(isTextFile({})).toBe(false)
+})
+
+test('itemDay: giorno di scatto mandato dal telefono', () => {
+  const f = { createdTime: '2026-12-21T18:00:00Z', appProperties: { takenDay: '2026-12-17' } }
+  expect(itemDay(f)).toBe('2026-12-17')
+})
+
+test('itemDay: takenDay non valido ignorato, poi data di caricamento (giorno di Roma)', () => {
+  expect(itemDay({ createdTime: '2026-12-16T23:30:00Z', appProperties: { takenDay: '2026-13-40' } })).toBe('2026-12-17')
+  expect(itemDay({ createdTime: '2026-12-16T23:30:00Z', appProperties: { takenDay: 'x' } })).toBe('2026-12-17')
+  expect(itemDay({ createdTime: '2026-12-16T23:30:00Z' })).toBe('2026-12-17')
+})
+
+test('itemDay: mai dopo il giorno di caricamento', () => {
+  expect(itemDay({ createdTime: '2026-12-17T10:00:00Z', appProperties: { takenDay: '2027-01-01' } })).toBe('2026-12-17')
+  expect(itemDay({ createdTime: '2026-12-17T10:00:00Z', imageMediaMetadata: { time: '2030:01:01 10:00:00' } })).toBe('2026-12-17')
+})
+
+test('itemDay: data EXIF letta da Drive se il telefono non l\'ha mandata', () => {
+  expect(itemDay({ createdTime: '2026-12-21T18:00:00Z', imageMediaMetadata: { time: '2026:12:17 11:30:00' } })).toBe('2026-12-17')
+  expect(itemDay({ createdTime: '2026-12-21T18:00:00Z', imageMediaMetadata: { time: 'boh' } })).toBe('2026-12-21')
+})
+
+test('feed e album mandano il giorno di ogni contenuto', () => {
+  const folders = [{ id: 'f1', name: 'Paolo' }]
+  const files = [{ id: 'a', parents: ['f1'], createdTime: '2026-12-21T18:00:00Z', mimeType: 'image/jpeg', appProperties: { takenDay: '2026-12-17' } }]
+  const [user] = summarizeUsers(folders, files, 4, true)
+  expect(user.items[0].day).toBe('2026-12-17')
+  expect(user.recent[0].day).toBe('2026-12-17')
+  expect(albumItems(files, false)[0].day).toBe('2026-12-17')
+})
+
+test('uploadMeta salva il giorno di scatto solo se valido e non futuro', () => {
+  const date = new Date('2026-12-21T10:00:00Z')
+  expect(uploadMeta('media', 'a.jpg', date, { takenDay: '2026-12-17' }).appProperties.takenDay).toBe('2026-12-17')
+  expect(uploadMeta('media', 'a.jpg', date, { takenDay: '2026-12-22' }).appProperties).toBeUndefined()
+  expect(uploadMeta('media', 'a.jpg', date, { takenDay: 'nope' }).appProperties).toBeUndefined()
+  expect(uploadMeta('media', 'a.jpg', date, { takenDay: '2026-12-17', visibility: 'private' }).appProperties)
+    .toEqual({ takenDay: '2026-12-17', visibility: 'private' })
 })
