@@ -1,52 +1,84 @@
-/* ---------- Under the photo ---------- */
-.reaction-bar {
+/* ---------- The glasses ---------- */
+.glasses {
+  display: block;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.45;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.glasses__wine { fill: #f3b844; stroke: none; }
+
+/* ---------- Beside the open card ---------- */
+.reaction-side {
   position: fixed;
-  left: 0;
-  right: 0;
   z-index: 2;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  justify-content: flex-end;
   pointer-events: none;
   animation: focus-close-in 260ms 200ms ease-out backwards;
 }
-.reaction-bar__row { display: flex; align-items: center; gap: 4px; pointer-events: auto; }
+.reaction-side.is-middle { justify-content: center; }
 
-.reaction-bar button {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 40px;
-  padding: 0 8px;
+.reaction-side button {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  padding: 0;
   border: 0;
   background: none;
   color: var(--ink);
   font: inherit;
-  font-size: 15px;
   cursor: pointer;
+  pointer-events: auto;
   -webkit-tap-highlight-color: transparent;
 }
-.reaction-bar button:disabled { cursor: default; }
-.reaction-bar button:active:not(:disabled) { opacity: 0.6; }
+.reaction-side button:focus-visible {
+  outline: 2px solid rgb(29 29 31 / 0.35);
+  outline-offset: -2px;
+  border-radius: 12px;
+}
 
-.reaction-bar .reaction-bar__glasses { color: var(--ink-muted); transition: color 200ms ease, transform 200ms ease; }
-.reaction-bar .reaction-bar__glasses.is-on { color: #ba7517; }
-.reaction-bar .reaction-bar__glasses:active { transform: scale(0.9); }
+.reaction-side .reaction-side__glasses {
+  height: 46px;
+  color: #6e6e73;
+  transition: color 200ms ease, transform 200ms ease;
+}
+.reaction-side .reaction-side__glasses.is-on { color: #8a5410; }
+.reaction-side .reaction-side__glasses:active { transform: scale(0.9); }
 
-.reaction-bar__num { display: inline-block; font-weight: 600; font-variant-numeric: tabular-nums; }
-.reaction-bar__num.is-bump { animation: reaction-bump 360ms cubic-bezier(0.3, 1.5, 0.5, 1); }
+.reaction-side .reaction-side__count { height: 34px; align-items: start; font-size: 16px; }
+.reaction-side .reaction-side__count:disabled { color: var(--ink-muted); cursor: default; }
+.reaction-side .reaction-side__count:active:not(:disabled) { opacity: 0.6; }
+
+.reaction-side__num { font-weight: 600; font-variant-numeric: tabular-nums; }
+.reaction-side__num.is-bump { animation: reaction-bump 360ms cubic-bezier(0.3, 1.5, 0.5, 1); }
 @keyframes reaction-bump { 40% { transform: scale(1.35); } }
 
-.reaction-bar__list {
-  max-width: min(360px, calc(100vw - 48px));
-  margin: 0;
-  color: var(--ink-muted);
-  font-size: 13px;
-  text-align: center;
-  animation: reaction-list-in 200ms ease-out;
+/* Who: a small sheet over the photo's corner, next to the number */
+.reaction-side__who {
+  position: absolute;
+  right: calc(100% + 14px);
+  bottom: 14px;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 140px;
+  padding: 12px 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 18px 40px -14px rgb(0 0 0 / 0.45), 0 1px 3px rgb(0 0 0 / 0.08);
+  pointer-events: auto;
+  transform-origin: 100% 100%;
+  animation: reaction-who-in 180ms ease-out;
 }
-@keyframes reaction-list-in { from { opacity: 0; transform: translateY(-4px); } }
+.reaction-side__who span { color: var(--ink-muted); font-size: 13px; }
+.reaction-side__who p { margin: 5px 0 0; font-size: 16px; overflow-wrap: anywhere; }
+@keyframes reaction-who-in { from { opacity: 0; transform: scale(0.94); } }
 
 /* ---------- Badge on cards / tiles ---------- */
 .toast-badge {
@@ -56,19 +88,25 @@
   z-index: 1;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 3px 7px 3px 5px;
+  gap: 4px;
+  padding: 4px 8px 4px 6px;
   border-radius: 999px;
-  background: rgb(0 0 0 / 0.42);
+  background: rgb(0 0 0 / 0.46);
   color: #fff;
   font-size: 12px;
   font-weight: 600;
   line-height: 1;
+  font-variant-numeric: tabular-nums;
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   pointer-events: none;
 }
+.toast-badge .glasses__wine { fill: #ffcb5e; }
+/* videos keep their play mark in that corner */
+.home-card__play ~ .toast-badge,
+.album-tile__play ~ .toast-badge { top: 8px; bottom: auto; }
 
 @media (prefers-reduced-motion: reduce) {
-  .reaction-bar__num.is-bump { animation: none; }
+  .reaction-side__num.is-bump,
+  .reaction-side__who { animation: none; }
 }
