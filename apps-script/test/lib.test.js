@@ -356,27 +356,27 @@ test('applyReaction: brindisi uno per persona, toglibile', () => {
   let r = applyReaction(null, 'Giulia', 'brindisi')
   r = applyReaction(r, ' giulia ', 'brindisi')
   r = applyReaction(r, 'Paolo', 'brindisi')
-  expect(plain(r)).toEqual({ b: ['Giulia', 'Paolo'], i: [] })
-  expect(plain(applyReaction(r, 'GIULIA', '-brindisi'))).toEqual({ b: ['Paolo'], i: [] })
+  expect(plain(r)).toEqual({ b: ['Giulia', 'Paolo'] })
+  expect(plain(applyReaction(r, 'GIULIA', '-brindisi'))).toEqual({ b: ['Paolo'] })
   expect(applyReaction(applyReaction(null, 'A', 'brindisi'), 'a', '-brindisi')).toBeNull()
 })
 
-test('applyReaction: impronta una per persona, si sposta, posizione arrotondata e nei limiti', () => {
-  let r = applyReaction(null, 'Giulia', 'impronta', 0.12345, 0.5)
-  r = applyReaction(r, 'giulia', 'impronta', 0.9, 0.1)
-  expect(plain(r)).toEqual({ b: [], i: [{ n: 'Giulia', x: 0.9, y: 0.1 }] })
-  expect(plain(applyReaction(null, 'A', 'impronta', 0.12345, 0.98765))).toEqual({ b: [], i: [{ n: 'A', x: 0.123, y: 0.988 }] })
-  expect(applyReaction(r, 'giulia', '-impronta')).toBeNull()
+test('applyReaction: le vecchie impronte spariscono alla prima modifica', () => {
+  const old = { b: ['Giulia'], i: [{ n: 'Paolo', x: 0.1, y: 0.2 }] }
+  expect(plain(applyReaction(old, 'Anna', 'brindisi'))).toEqual({ b: ['Giulia', 'Anna'] })
+  expect(applyReaction(old, 'Giulia', '-brindisi')).toBeNull()
 })
 
 test('applyReaction: input non valido → eccezione', () => {
   expect(() => applyReaction(null, 'A', 'like')).toThrow()
+  expect(() => applyReaction(null, 'A', 'impronta', 0.5, 0.5)).toThrow()
   expect(() => applyReaction(null, '  ', 'brindisi')).toThrow()
-  expect(() => applyReaction(null, 'A', 'impronta', 1.5, 0.2)).toThrow()
-  expect(() => applyReaction(null, 'A', 'impronta', 'x', 0.2)).toThrow()
 })
 
-test('reactionsFrom: solo le chiavi r:, JSON rotto ignorato', () => {
-  const map = reactionsFrom({ EVENT_CODE: 'X', 'r:abc': '{"b":["A"],"i":[]}', 'r:bad': '{', 'r:empty': '{"b":[],"i":[]}' })
-  expect(plain(map)).toEqual({ abc: { b: ['A'], i: [] } })
+test('reactionsFrom: solo le chiavi r: con brindisi, JSON rotto e vecchie impronte ignorati', () => {
+  const map = reactionsFrom({
+    EVENT_CODE: 'X', 'r:abc': '{"b":["A"],"i":[{"n":"B","x":0.1,"y":0.2}]}', 'r:bad': '{', 'r:empty': '{"b":[],"i":[]}',
+    'r:marks': '{"b":[],"i":[{"n":"B","x":0.1,"y":0.2}]}',
+  })
+  expect(plain(map)).toEqual({ abc: { b: ['A'] } })
 })

@@ -1,14 +1,16 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { thumbnailUrl, videoPreviewUrl } from '../drive/urls'
 import type { Visibility } from './Album'
 import ConfirmDialog from './ConfirmDialog'
 import { CheckIcon, CloseIcon, EyeIcon, PauseIcon, PlayIcon, TrashIcon } from './icons'
 import { kindOf } from './items'
-import { buzz, reactions, useReactions } from './reactions'
-import { MarksLayer, PressRing, ReactionBar, ToastBurst, type Burst } from './ReactionUi'
+import { buzz, reactions } from './reactions'
+import { ReactionBar } from './ReactionUi'
 import { MESSAGE_MAX_LENGTH, NoteAutosaver, type SaveStatus } from './noteAutosave'
 import { springEasing } from './spring'
+import ToastBurst, { type Burst } from './ToastBurst'
+import { prepareToast } from './toastPaint'
 import type { AlbumItem } from './useAlbum'
 import { formatDuration, waveform } from './voice'
 import { loadVoice } from './voiceAudio'
@@ -30,11 +32,10 @@ type Props = {
 }
 
 const ACTIONS_SPACE = 64 // room under the card for the owner's actions
-const REACTIONS_SPACE = 52 // room under the card for the brindisi / impronte row
+const REACTIONS_SPACE = 52 // room under the card for the brindisi row
 
 const DOUBLE_TAP_MS = 320
-const PRESS_RING_DELAY_MS = 120 // a plain tap shows no ring
-const PRESS_MS = 620 // ring delay + its 500ms fill
+const onClink = () => buzz([14, 36, 8])
 
 const VOICE_RATIO = 0.42 // the square tile opens into a wide player card
 const BARS = 36
@@ -293,15 +294,13 @@ export default function PhotoFocus({
   const [draft, setDraft] = useState(() => item.text ?? '')
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle')
   const [bursts, setBursts] = useState<Burst[]>([])
-  const [press, setPress] = useState<{ x: number; y: number } | null>(null)
-  const [marksVisible, setMarksVisible] = useState(true)
-  const view = useReactions(item.id)
-  const gesture = useRef<{ x: number; y: number; ringTimer: number; pressTimer: number; lastTap: number; lastX: number; lastY: number }>(
-    { x: 0, y: 0, ringTimer: 0, pressTimer: 0, lastTap: 0, lastX: 0, lastY: 0 })
-  useEffect(() => () => {
-    window.clearTimeout(gesture.current.ringTimer)
-    window.clearTimeout(gesture.current.pressTimer)
-  }, [])
+  const lastTap = useRef({ at: 0, x: 0, y: 0 })
+  useEffect(() => {
+    if (kind !== 'photo' && kind !== 'video') return
+    // once the photo has landed, so it never slows the flight down
+    const t = window.setTimeout(() => prepareToast(to.width, to.height), OPEN_MS)
+    return () => window.clearTimeout(t)
+  }, [kind, to])
 
   useEffect(() => {
     if (!editableText) return
@@ -405,47 +404,23 @@ export default function PhotoFocus({
   const isVideo = kind === 'video'
   const canGesture = (kind === 'photo' || isVideo) && !closing && !vanishing
 
-  // Double tap = brindisi at that point; long press = your impronta there.
-  const local = (e: React.PointerEvent) => {
-    const box = frameRef.current!.getBoundingClientRect()
-    return { x: e.clientX - box.left, y: e.clientY - box.top, w: box.width, h: box.height }
-  }
-  const cancelPress = () => {
-    window.clearTimeout(gesture.current.ringTimer)
-    window.clearTimeout(gesture.current.pressTimer)
-    setPress(null)
-  }
+  // Double tap = brindisi near that point.
   function onPointerDown(e: React.PointerEvent) {
     if (!canGesture || e.button > 0) return
-    const p = local(e)
-    const g = gesture.current
+    const box = frameRef.current!.getBoundingClientRect()
+    const x = e.clientX - box.left
+    const y = e.clientY - box.top
     const now = Date.now()
-    cancelPress()
-    if (now - g.lastTap < DOUBLE_TAP_MS && Math.hypot(p.x - g.lastX, p.y - g.lastY) < 40) {
-      g.lastTap = 0
-      setBursts(b => [...b, { key: now, x: p.x, y: p.y }])
-      window.setTimeout(() => buzz([12, 40, 8]), 270)
-      if (!reactions.view(item.id).mine) reactions.setToast(item.id, true)
+    const last = lastTap.current
+    if (now - last.at >= DOUBLE_TAP_MS || Math.hypot(x - last.x, y - last.y) >= 40) {
+      lastTap.current = { at: now, x, y }
       return
     }
-    g.lastTap = now
-    g.lastX = g.x = p.x
-    g.lastY = g.y = p.y
-    g.ringTimer = window.setTimeout(() => setPress({ x: p.x, y: p.y }), PRESS_RING_DELAY_MS)
-    g.pressTimer = window.setTimeout(() => {
-      setPress(null)
-      g.lastTap = 0
-      reactions.mark(item.id, Math.min(1, Math.max(0, p.x / p.w)), Math.min(1, Math.max(0, p.y / p.h)))
-      setMarksVisible(true)
-      buzz(10)
-    }, PRESS_MS)
+    lastTap.current = { at: 0, x: 0, y: 0 }
+    setBursts(b => [...b, { key: now, x, y, w: box.width, h: box.height }])
+    if (!reactions.view(item.id).mine) reactions.setToast(item.id, true)
   }
-  function onPointerMove(e: React.PointerEvent) {
-    if (!press && !gesture.current.pressTimer) return
-    const p = local(e)
-    if (Math.hypot(p.x - gesture.current.x, p.y - gesture.current.y) > 10) cancelPress()
-  }
-  const endBurst = (key: number) => setBursts(b => b.filter(x => x.key !== key))
+  const endBurst = useCallback((key: number) => setBursts(b => b.filter(x => x.key !== key)), [])
   const labels = { photo: 'Foto', video: 'Video', text: 'Messaggio', voice: 'Nota vocale' }
 
   // Portal to <body>: an animated ancestor (the album slides in) would otherwise anchor
@@ -458,11 +433,6 @@ export default function PhotoFocus({
         ref={frameRef}
         style={rect}
         onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={cancelPress}
-        onPointerCancel={cancelPress}
-        onPointerLeave={cancelPress}
-        onContextMenu={canGesture ? e => e.preventDefault() : undefined}
       >
         {(kind === 'photo' || kind === 'video') && (
           <>
@@ -503,22 +473,12 @@ export default function PhotoFocus({
           </a>
         )}
       </div>
-      {canGesture && view.marks.length > 0 && <MarksLayer id={item.id} rect={rect} visible={marksVisible} />}
-      {canGesture && (bursts.length > 0 || press) && (
+      {canGesture && bursts.length > 0 && (
         <div className="toast-layer" style={rect}>
-          {press && <PressRing x={press.x} y={press.y} />}
-          {bursts.map(b => <ToastBurst burst={b} onDone={endBurst} key={b.key} />)}
+          {bursts.map((b, i) => <ToastBurst burst={b} leaving={i < bursts.length - 1} onClink={onClink} onDone={endBurst} key={b.key} />)}
         </div>
       )}
-      {!closing && !vanishing && !viewport && (
-        <ReactionBar
-          id={item.id}
-          top={rect.top + rect.height + 10}
-          canMark={kind === 'photo' || isVideo}
-          marksVisible={marksVisible}
-          onToggleMarks={() => setMarksVisible(v => !v)}
-        />
-      )}
+      {!closing && !vanishing && !viewport && <ReactionBar id={item.id} top={rect.top + rect.height + 10} />}
       {!closing && !vanishing && (
         <button className="close-btn focus__close" type="button" onClick={onClose} aria-label="Chiudi">
           <CloseIcon />

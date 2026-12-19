@@ -59,7 +59,6 @@ export function useFeed(code: string, name: string) {
           if (!data.unchanged && data.users) {
             const users = data.users
             version.current = data.version ?? ''
-            reactions.setPeople(users)
             reactions.applyServer(data.reactions, askedAt)
             setState({ users, status: 'ready', fetchedAt: Date.now() })
           }
