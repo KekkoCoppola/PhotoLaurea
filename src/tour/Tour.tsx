@@ -5,11 +5,14 @@ import picnic from '../assets/welcome/picnic.webp'
 import selfie from '../assets/welcome/selfie.webp'
 import { CheckIcon, EyeIcon, EyeOffIcon, TrashIcon } from '../home/icons'
 import '../home/PublishDialog.css'
+import { BADGE_FROM, GlassesIcon, ToastPill } from '../home/ReactionUi'
 import { cardPlacement } from '../home/stackLayout'
+import ToastBurst, { type Burst } from '../home/ToastBurst'
+import { prepareToast } from '../home/toastPaint'
 import { holeRect, placeTooltip, spotlightPath, type Rect } from './geometry'
 import './Tour.css'
 
-type Demo = 'own' | 'others' | 'publish' | 'visibility'
+type Demo = 'own' | 'others' | 'toast' | 'publish' | 'visibility'
 type Step = { title: string; text: string; target?: 'camera' | 'voice' | 'text'; demo?: Demo }
 
 // Short and direct. The guide only explains: highlighted buttons cannot be pressed from here.
@@ -19,6 +22,11 @@ const STEPS: Step[] = [
   { target: 'text', title: 'Messaggio', text: 'Tocca qui per scrivere una dedica o un ricordo.' },
   { demo: 'own', title: 'Il tuo album', text: 'Qui trovi tutto quello che carichi. È sempre il primo in alto.' },
   { demo: 'others', title: 'Gli altri', text: 'Sotto ci sono gli album degli invitati. Toccane uno per aprirlo.' },
+  {
+    demo: 'toast',
+    title: 'Brindisi',
+    text: `Tocca due volte una foto aperta per brindare. Da ${BADGE_FROM} brindisi in su, calici e numero si vedono anche in home e nell’album.`,
+  },
   { demo: 'publish', title: 'Chi la vede', text: 'Prima di pubblicare scegli: tutti, oppure solo tu e Kekko.' },
   {
     demo: 'visibility',
@@ -113,6 +121,52 @@ function MockVisibility() {
   )
 }
 
+const FIRST_TOAST_MS = 900
+const NEXT_TOAST_MS = 1800
+
+// The real clink on an example photo, again and again. The first one is the third brindisi:
+// the number beside the photo grows and the small home card gets its badge.
+function MockToast() {
+  const photoRef = useRef<HTMLDivElement>(null)
+  const [round, setRound] = useState(0)
+  const [burst, setBurst] = useState<Burst | null>(null)
+  const [toasted, setToasted] = useState(false)
+  const wait = round ? NEXT_TOAST_MS : FIRST_TOAST_MS
+
+  useEffect(() => {
+    const photo = photoRef.current!
+    const w = photo.offsetWidth
+    const h = photo.offsetHeight
+    if (!round) prepareToast(w, h)
+    const timer = window.setTimeout(() => setBurst({ key: round, x: w * 0.5, y: h * 0.24, w, h }), wait)
+    return () => window.clearTimeout(timer)
+  }, [round, wait])
+
+  const onClink = useCallback(() => setToasted(true), [])
+  const onDone = useCallback(() => {
+    setBurst(null)
+    if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) setRound(r => r + 1)
+  }, [])
+
+  return (
+    <div className="tour__mock-toast">
+      <div className="tour__mock-photo" ref={photoRef}>
+        <img src={gruppo} alt="" />
+        <span className="tour__mock-tap" style={{ animationDelay: `${wait - 260}ms` }} key={round} />
+        {burst && <ToastBurst burst={burst} leaving={false} onClink={onClink} onDone={onDone} key={burst.key} />}
+      </div>
+      <span className={`tour__mock-count${toasted ? ' is-on' : ''}`}>
+        <GlassesIcon size={28} full={toasted} />
+        <span>{toasted ? BADGE_FROM : BADGE_FROM - 1}</span>
+      </span>
+      <span className="home-card tour__mock-home">
+        <img src={gruppo} alt="" />
+        {toasted && <ToastPill toasts={BADGE_FROM} />}
+      </span>
+    </div>
+  )
+}
+
 export default function Tour({ name, onClose }: Props) {
   const [index, setIndex] = useState(0)
   const [hole, setHole] = useState<Rect | null>(null)
@@ -187,6 +241,11 @@ export default function Tour({ name, onClose }: Props) {
                 <MockStack photos={[picnic, selfie, gruppo]} name="Giulia" time="5 minuti fa" />
               </div>
             </>
+          )}
+          {step.demo === 'toast' && (
+            <div ref={demoRef}>
+              <MockToast />
+            </div>
           )}
           {step.demo === 'publish' && (
             <div ref={demoRef}>

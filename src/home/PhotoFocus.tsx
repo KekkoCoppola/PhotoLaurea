@@ -3,10 +3,11 @@ import { createPortal } from 'react-dom'
 import { thumbnailUrl, videoPreviewUrl } from '../drive/urls'
 import type { Visibility } from './Album'
 import ConfirmDialog from './ConfirmDialog'
+import { focusRect, type CardRect } from './focusRect'
 import { CheckIcon, CloseIcon, EyeIcon, PauseIcon, PlayIcon, TrashIcon } from './icons'
 import { kindOf } from './items'
 import { buzz, reactions } from './reactions'
-import { ReactionBar } from './ReactionUi'
+import { ReactionSide } from './ReactionUi'
 import { MESSAGE_MAX_LENGTH, NoteAutosaver, type SaveStatus } from './noteAutosave'
 import { springEasing } from './spring'
 import ToastBurst, { type Burst } from './ToastBurst'
@@ -31,9 +32,6 @@ type Props = {
   onEditText?: (text: string) => Promise<void>
 }
 
-const ACTIONS_SPACE = 64 // room under the card for the owner's actions
-const REACTIONS_SPACE = 52 // room under the card for the brindisi row
-
 const DOUBLE_TAP_MS = 320
 const onClink = () => buzz([14, 36, 8])
 
@@ -43,23 +41,10 @@ const BARS = 36
 const OPEN_MS = 650
 const CLOSE_MS = 520
 
-type Rect = { left: number; top: number; width: number; height: number }
 type Viewport = { top: number; height: number }
 
-// Centered, large but not fullscreen; keeps the photo's own proportions.
-// With owner actions the card is a little smaller and sits higher, actions below it.
-function targetRect(ratio: number, withActions: boolean): Rect {
-  const vw = window.innerWidth
-  const vh = window.innerHeight
-  const r = Math.min(2.2, Math.max(0.5, ratio))
-  const width = Math.min(vw - 40, 440, (vh * (withActions ? 0.58 : 0.66)) / r)
-  const height = width * r
-  const extra = REACTIONS_SPACE + (withActions ? ACTIONS_SPACE : 0)
-  return { left: (vw - width) / 2, top: (vh - height - extra) / 2, width, height }
-}
-
 // When the mobile keyboard opens while editing a note, lift and fit the card + actions above it.
-function fitViewport(to: Rect, viewport: Viewport | null): Rect {
+function fitViewport(to: CardRect, viewport: Viewport | null): CardRect {
   if (!viewport) return to
   const topPad = 66 // room for the top-right close button
   const bottomPad = 92 // room for Visibilità / Elimina + save status under the card
@@ -287,7 +272,7 @@ export default function PhotoFocus({
   const kind = kindOf(item)
   const showActions = own && Boolean(onVisibility && onDelete)
   const editableText = kind === 'text' && own && Boolean(onEditText)
-  const [to] = useState(() => targetRect(kind === 'voice' ? VOICE_RATIO : item.ratio, showActions))
+  const [to] = useState(() => focusRect(kind === 'voice' ? VOICE_RATIO : item.ratio, showActions, window.innerWidth, window.innerHeight))
   const [viewport, setViewport] = useState<Viewport | null>(null)
   const [vanishing, setVanishing] = useState(false)
   const [sharp, setSharp] = useState(false)
@@ -478,7 +463,7 @@ export default function PhotoFocus({
           {bursts.map((b, i) => <ToastBurst burst={b} leaving={i < bursts.length - 1} onClink={onClink} onDone={endBurst} key={b.key} />)}
         </div>
       )}
-      {!closing && !vanishing && !viewport && <ReactionBar id={item.id} top={rect.top + rect.height + 10} />}
+      {!closing && !vanishing && !viewport && <ReactionSide id={item.id} card={rect} />}
       {!closing && !vanishing && (
         <button className="close-btn focus__close" type="button" onClick={onClose} aria-label="Chiudi">
           <CloseIcon />
@@ -486,7 +471,7 @@ export default function PhotoFocus({
       )}
       {showActions && !closing && !vanishing && (
         <OwnerActions
-          top={rect.top + rect.height + 16 + (viewport ? 0 : REACTIONS_SPACE)}
+          top={rect.top + rect.height + 16}
           visibility={item.visibility === 'private' ? 'private' : 'all'}
           onVisibility={v => onVisibility!(v)}
           onDelete={deleteAndVanish}

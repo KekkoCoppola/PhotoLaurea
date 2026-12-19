@@ -21,9 +21,14 @@ e lasciare un ricordo collettivo invece di un numero.
 - **Niente suono.**
 - **Vibrazione:** `navigator.vibrate([14, 36, 8])` dove esiste (Android). Su iPhone nessuna vibrazione
   (Safari non la supporta; scartato il trucco dell'interruttore nascosto). L'animazione resta identica.
-- Sotto la foto la riga: icona calici (grigia; ambra se hai brindato) + "12 brindisi".
-  Toccando il numero si apre la lista di chi ha brindato; toccando l'icona togli il tuo brindisi.
+- A destra della foto, in basso: icona calici e sotto il numero, nient'altro. L'icona ha la sagoma delle flûte
+  dell'animazione: vuote e grigie; piene di champagne se hai brindato. La foto lascia libera una striscia di 58 px
+  (`focusRect.ts`, con test): sul telefono si stringe e si sposta un po' a sinistra, su schermo largo resta al centro.
+  Toccando il numero si apre la lista di chi ha brindato; toccando l'icona metti o togli il tuo brindisi.
 - Badge discreto con l'icona dei calici e il numero su pila (home) e miniatura (album), solo da 3 brindisi in su.
+  Sui video sta in alto, perché in basso c'è il simbolo play.
+- Guida iniziale: un passo solo, "Brindisi", dopo "Gli altri". Mostra l'animazione vera su una foto d'esempio,
+  il numero che passa da 2 a 3 e il badge che compare sulla miniatura della home.
 - Regole: un brindisi per persona per foto (i doppi tap successivi rifanno l'animazione, non il numero);
   vale anche sulle proprie foto; i contenuti "Solo per Kekko" non ricevono brindisi dagli altri.
 
