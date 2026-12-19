@@ -14,23 +14,20 @@ import { createReactionStore, viewOf } from './reactions'
 const api = vi.mocked(callApi)
 
 describe('viewOf', () => {
-  it('counts toasts, marks mine and attaches avatars', () => {
-    const people = new Map([['giulia', { name: 'Giulia', avatarId: 'av1', avatarPreset: null }]])
-    const v = viewOf({ b: ['Giulia', 'Kekko'], i: [{ n: 'Giulia', x: 0.2, y: 0.3 }] }, 'kekko', undefined, people)
-    expect(v.toasts).toBe(2)
-    expect(v.mine).toBe(true)
-    expect(v.who).toEqual(['Giulia', 'Kekko'])
-    expect(v.marks).toEqual([{ name: 'Giulia', x: 0.2, y: 0.3, mine: false, avatarId: 'av1', avatarPreset: null }])
+  it('counts toasts and knows mine, ignoring case', () => {
+    expect(viewOf({ b: ['Giulia', 'Kekko'] }, 'kekko')).toEqual({ toasts: 2, mine: true, who: ['Giulia', 'Kekko'] })
+    expect(viewOf(undefined, 'Kekko')).toEqual({ toasts: 0, mine: false, who: [] })
   })
 
-  it('applies optimistic overrides on top of the server value', () => {
-    const v = viewOf({ b: ['Kekko'], i: [{ n: 'Kekko', x: 0.1, y: 0.1 }] }, 'Kekko', { b: false, i: { x: 0.5, y: 0.6 } }, new Map())
-    expect(v.toasts).toBe(0)
-    expect(v.mine).toBe(false)
-    expect(v.marks).toEqual([{ name: 'Kekko', x: 0.5, y: 0.6, mine: true, avatarId: null, avatarPreset: null }])
-    const off = viewOf(undefined, 'Kekko', { b: true, i: null }, new Map())
-    expect(off.toasts).toBe(1)
-    expect(off.marks).toEqual([])
+  it('applies what this phone just did on top of the server value', () => {
+    expect(viewOf({ b: ['Kekko'] }, 'Kekko', false)).toEqual({ toasts: 0, mine: false, who: [] })
+    expect(viewOf({ b: ['Giulia'] }, 'Kekko', true).who).toEqual(['Giulia', 'Kekko'])
+    expect(viewOf({ b: ['Kekko', 'Giulia'] }, 'kekko', true).who).toEqual(['Kekko', 'Giulia'])
+  })
+
+  it('ignores the old impronte still saved on the server', () => {
+    const old = { b: ['Giulia'], i: [{ n: 'Paolo', x: 0.2, y: 0.3 }] }
+    expect(viewOf(old, 'Kekko')).toEqual({ toasts: 1, mine: false, who: ['Giulia'] })
   })
 })
 
@@ -38,7 +35,7 @@ describe('store', () => {
   beforeEach(() => { api.mockReset(); vi.useRealTimers() })
 
   it('shows a toast at once and keeps the server answer', async () => {
-    api.mockResolvedValue({ id: 'f1', reactions: { b: ['Kekko'], i: [] } })
+    api.mockResolvedValue({ id: 'f1', reactions: { b: ['Kekko'] } })
     const s = createReactionStore()
     s.setSession('C', 'Kekko')
     s.setToast('f1', true)
@@ -49,7 +46,7 @@ describe('store', () => {
   })
 
   it('ignores a feed answer requested before the confirmation', async () => {
-    api.mockResolvedValue({ id: 'f1', reactions: { b: ['Kekko'], i: [] } })
+    api.mockResolvedValue({ id: 'f1', reactions: { b: ['Kekko'] } })
     const s = createReactionStore()
     s.setSession('C', 'Kekko')
     const before = Date.now() - 1000
@@ -65,15 +62,15 @@ describe('store', () => {
     api.mockRejectedValue(new ApiError('FORBIDDEN'))
     const s = createReactionStore()
     s.setSession('C', 'Kekko')
-    s.mark('f1', 0.4, 0.4)
-    expect(s.view('f1').marks).toHaveLength(1)
+    s.setToast('f1', true)
+    expect(s.view('f1').toasts).toBe(1)
     await s.idle()
-    expect(s.view('f1').marks).toHaveLength(0)
+    expect(s.view('f1').toasts).toBe(0)
   })
 
   it('retries network errors', async () => {
     vi.useFakeTimers()
-    api.mockRejectedValueOnce(new TypeError('offline')).mockResolvedValue({ id: 'f1', reactions: { b: ['Kekko'], i: [] } })
+    api.mockRejectedValueOnce(new TypeError('offline')).mockResolvedValue({ id: 'f1', reactions: { b: ['Kekko'] } })
     const s = createReactionStore()
     s.setSession('C', 'Kekko')
     s.setToast('f1', true)

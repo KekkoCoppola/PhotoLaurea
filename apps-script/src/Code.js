@@ -106,8 +106,7 @@ var ACTIONS_ = {
     }
     return withReactions(data);
   },
-  // Brindisi / Impronta on a guest's item. req.tipo: brindisi | -brindisi | impronta | -impronta;
-  // impronta also has req.x, req.y (0-1 on the photo). Others' private items are off limits.
+  // Brindisi on a guest's item. req.tipo: brindisi | -brindisi. Others' private items are off limits.
   react: function (req) {
     var id = String(req.id || '');
     if (!nameKey(req.name) || !/^[\w-]{10,}$/.test(id)) throw apiError_('BAD_REQUEST');
@@ -125,13 +124,13 @@ var ACTIONS_ = {
       try { current = JSON.parse(props.getProperty(key) || 'null'); } catch (e) { current = null; }
       var next;
       try {
-        next = applyReaction(current, req.name, req.tipo, req.x, req.y);
+        next = applyReaction(current, req.name, req.tipo);
       } catch (e) {
         throw apiError_('BAD_REQUEST');
       }
       if (next) props.setProperty(key, JSON.stringify(next));
       else props.deleteProperty(key);
-      return { id: id, reactions: next || { b: [], i: [] } };
+      return { id: id, reactions: next || { b: [] } };
     } finally {
       lock.releaseLock();
     }

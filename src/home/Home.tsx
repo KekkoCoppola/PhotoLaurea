@@ -231,7 +231,7 @@ type Props = {
 type ProfilePage = 'view' | 'edit'
 
 export default function Home({ session, onLogout, onUploadAvatar, onPickPreset }: Props) {
-  reactions.setSession(session.code, session.name, session)
+  reactions.setSession(session.code, session.name)
   const feed = useFeed(session.code, session.name)
 
   // If this guest's folder has been deleted on Drive, log out (on open and when coming back).

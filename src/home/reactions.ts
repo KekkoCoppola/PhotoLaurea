@@ -1,56 +1,36 @@
 import { useSyncExternalStore } from 'react'
 import { ApiError, callApi } from '../api/client'
 
-// Brindisi and Impronta, as the backend keeps them: { b: [names], i: [{ n, x, y }] } per item id.
-export type RawReactions = { b?: string[]; i?: { n: string; x: number; y: number }[] }
+// Brindisi, as the backend keeps them: { b: [names] } per item id.
+export type RawReactions = { b?: string[] }
 export type ReactionMap = Record<string, RawReactions>
 
-export type Mark = { name: string; x: number; y: number; mine: boolean; avatarId: string | null; avatarPreset: string | null }
-export type ReactionView = { toasts: number; mine: boolean; who: string[]; marks: Mark[] }
-
-type Person = { name: string; avatarId: string | null; avatarPreset?: string | null }
-// What this phone changed and the server has not confirmed yet (undefined = untouched).
-type Override = { b?: boolean; i?: { x: number; y: number } | null }
+export type ReactionView = { toasts: number; mine: boolean; who: string[] }
 
 const key = (name: string) => name.trim().replace(/\s+/g, ' ').toLocaleLowerCase('it')
 
 const RETRY_MS = [2000, 4000, 8000, 15000, 30000]
 
-export function viewOf(raw: RawReactions | undefined, me: string, over: Override | undefined, people: Map<string, Person>): ReactionView {
+// over: what this phone changed and the server has not confirmed yet (undefined = untouched).
+export function viewOf(raw: RawReactions | undefined, me: string, over?: boolean): ReactionView {
   const meKey = key(me)
   let who = [...(raw?.b ?? [])]
-  let marks = [...(raw?.i ?? [])]
-  if (over?.b !== undefined) {
-    who = who.filter(n => key(n) !== meKey)
-    if (over.b) who.push(people.get(meKey)?.name ?? me)
+  if (over !== undefined && over !== who.some(n => key(n) === meKey)) {
+    who = over ? [...who, me] : who.filter(n => key(n) !== meKey)
   }
-  if (over?.i !== undefined) {
-    marks = marks.filter(m => key(m.n) !== meKey)
-    if (over.i) marks.push({ n: people.get(meKey)?.name ?? me, x: over.i.x, y: over.i.y })
-  }
-  return {
-    toasts: who.length,
-    mine: who.some(n => key(n) === meKey),
-    who,
-    marks: marks.map(m => {
-      const p = people.get(key(m.n))
-      return { name: m.n, x: m.x, y: m.y, mine: key(m.n) === meKey, avatarId: p?.avatarId ?? null, avatarPreset: p?.avatarPreset ?? null }
-    }),
-  }
+  return { toasts: who.length, mine: who.some(n => key(n) === meKey), who }
 }
 
-type Job = { id: string; tipo: 'brindisi' | '-brindisi' | 'impronta' | '-impronta'; x?: number; y?: number }
+type Job = { id: string; tipo: 'brindisi' | '-brindisi' }
 
 export function createReactionStore() {
   let server: ReactionMap = {}
-  const overrides = new Map<string, Override>()
+  const overrides = new Map<string, boolean>()
   const confirmedAt = new Map<string, number>() // a feed asked before this must not undo the answer
-  const people = new Map<string, Person>()
   const views = new Map<string, ReactionView>()
   const listeners = new Set<() => void>()
   let code = ''
   let me = ''
-  let self: Person | null = null // this phone's guest: has an avatar even before uploading anything
   const queue: Job[] = []
   let running: Promise<void> | null = null
 
@@ -59,22 +39,8 @@ export function createReactionStore() {
     listeners.forEach(l => l())
   }
 
-  const override = (id: string, part: Override) => {
-    overrides.set(id, { ...overrides.get(id), ...part })
-    changed()
-  }
-
-  const fieldOf = (j: Job) => (j.tipo.endsWith('brindisi') ? 'b' : 'i')
-
-  const settle = (id: string, field: 'b' | 'i') => {
-    // Another job for the same field still waits: its override stays.
-    if (queue.some(j => j.id === id && fieldOf(j) === field)) return
-    const o = overrides.get(id)
-    if (!o) return
-    const rest = { ...o }
-    delete rest[field]
-    if (Object.keys(rest).length) overrides.set(id, rest)
-    else overrides.delete(id)
+  const settle = (id: string) => {
+    if (!queue.some(j => j.id === id)) overrides.delete(id) // another tap still waits: keep showing it
   }
 
   async function run() {
@@ -82,20 +48,18 @@ export function createReactionStore() {
     while (queue.length) {
       const job = queue[0]
       try {
-        const payload: Record<string, unknown> = { code, name: me, id: job.id, tipo: job.tipo }
-        if (job.x !== undefined) { payload.x = job.x; payload.y = job.y }
-        const res = await callApi<{ id: string; reactions: RawReactions }>('react', payload)
+        const res = await callApi<{ id: string; reactions: RawReactions }>('react', { code, name: me, id: job.id, tipo: job.tipo })
         queue.shift()
         tries = 0
         server = { ...server, [job.id]: res.reactions }
         confirmedAt.set(job.id, Date.now())
-        settle(job.id, fieldOf(job))
+        settle(job.id)
         changed()
       } catch (err) {
         if (err instanceof ApiError) {
           queue.shift()
           tries = 0
-          settle(job.id, fieldOf(job))
+          settle(job.id)
           changed()
         } else {
           await new Promise(r => setTimeout(r, RETRY_MS[Math.min(tries++, RETRY_MS.length - 1)]))
@@ -114,16 +78,9 @@ export function createReactionStore() {
       listeners.add(l)
       return () => { listeners.delete(l) }
     },
-    setSession(c: string, name: string, avatar?: { avatarId?: string | null; avatarPreset?: string | null }) {
+    setSession(c: string, name: string) {
       code = c
       me = name
-      self = { name, avatarId: avatar?.avatarId ?? null, avatarPreset: avatar?.avatarPreset ?? null }
-    },
-    setPeople(list: Person[]) {
-      people.clear()
-      if (self) people.set(key(self.name), self)
-      list.forEach(p => people.set(key(p.name), p))
-      changed()
     },
     // requestedAt: when the request that brought this map left (older than a confirmation = stale there).
     applyServer(map: ReactionMap | undefined, requestedAt: number) {
@@ -141,23 +98,15 @@ export function createReactionStore() {
     view(id: string): ReactionView {
       let v = views.get(id)
       if (!v) {
-        v = viewOf(server[id], me, overrides.get(id), people)
+        v = viewOf(server[id], me, overrides.get(id))
         views.set(id, v)
       }
       return v
     },
     setToast(id: string, on: boolean) {
-      override(id, { b: on })
+      overrides.set(id, on)
+      changed()
       send({ id, tipo: on ? 'brindisi' : '-brindisi' })
-    },
-    mark(id: string, x: number, y: number) {
-      const at = { x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000 }
-      override(id, { i: at })
-      send({ id, tipo: 'impronta', ...at })
-    },
-    unmark(id: string) {
-      override(id, { i: null })
-      send({ id, tipo: '-impronta' })
     },
     idle: () => running ?? Promise.resolve(),
   }
